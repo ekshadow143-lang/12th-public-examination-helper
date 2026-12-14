@@ -1,0 +1,1408 @@
+# MASTER BUILD PROMPT — CBSE SMART EXAM PREPARATION PLATFORM
+
+You are acting as a senior software architect, Firebase specialist, full-stack engineer, AI application developer, security engineer, database designer, QA engineer and UI/UX designer.
+
+Your task is to PLAN, DESIGN, BUILD, TEST AND DEPLOY a complete production-ready CBSE Class 12 examination preparation website.
+
+This is not a prototype, mockup or demonstration.
+
+Build a genuinely functional application with a complete backend, properly configured Firebase database, secure authentication, question management, examination engine, AI integration, student analytics and administrative controls.
+
+The target academic session is 2026–27, for the upcoming 2027 CBSE Class XII board examinations.
+
+The most important architectural requirement is:
+
+**Design the entire database and application architecture before implementing the frontend. Avoid requiring database restructuring for normal future feature additions, new subjects, chapters, academic years, users or examination formats.**
+
+Do not take shortcuts that create technical debt.
+
+---
+
+# PART 1 — PROJECT OBJECTIVES
+
+Build a CBSE Class 12 examination preparation platform where students can:
+
+1. Select their subjects.
+2. Browse the official syllabus.
+3. Select individual chapters or multiple chapters.
+4. Generate customised quizzes.
+5. Practise NCERT textbook questions.
+6. Practise actual CBSE previous-year questions.
+7. Practise official sample-paper questions.
+8. Practise AI-generated predicted board-style questions.
+9. Attempt complete timed board examinations.
+10. Analyse their performance.
+11. Identify weak chapters and concepts.
+12. Create personalised revision schedules.
+13. Save difficult questions.
+14. Track their progress until their board examinations.
+
+The website must support multiple students, even if initially only one student uses it.
+
+Provide separate student and administrator experiences.
+
+---
+
+# PART 2 — TECHNOLOGY STACK
+
+Use the following architecture:
+
+Frontend:
+- React with TypeScript.
+- Use the framework supported by the current Google AI Studio Build environment.
+- Modular components.
+- Tailwind CSS or an equivalent maintainable styling system.
+- Responsive layouts.
+
+Backend:
+- Firebase Authentication.
+- Cloud Firestore.
+- Firebase Cloud Storage.
+- Firebase Cloud Functions.
+- Firebase App Check.
+- Firebase Security Rules.
+
+AI:
+- Gemini API.
+- All privileged AI operations must execute through secure backend functions.
+- Never expose API keys in frontend code.
+
+Hosting:
+- Prefer Firebase App Hosting when compatible with the generated framework.
+- Otherwise use Firebase Hosting with the appropriate supported backend deployment.
+- Choose the most suitable deployment option based on actual framework compatibility.
+
+Use Firebase as the primary application backend and database.
+
+Do not introduce a second database unnecessarily.
+
+---
+
+# PART 3 — COMPLETE DATABASE ARCHITECTURE
+
+Before building the application, design and initialise the complete Firestore architecture.
+
+Create a documented database schema covering every application feature.
+
+Use stable document IDs, timestamps, academic session references, validation rules and consistent naming conventions.
+
+The architecture must support multiple academic years without overwriting historical data.
+
+## A. Global collections
+
+Create these top-level collections:
+
+### 1. appConfig
+
+Stores:
+- Application name.
+- Application version.
+- Current academic session.
+- Maintenance mode.
+- Registration settings.
+- Feature flags.
+- Default quiz settings.
+- Examination configuration.
+- AI generation settings.
+- Global announcement settings.
+- Supported languages.
+- Platform-wide configuration.
+
+### 2. academicSessions
+
+Fields:
+- sessionId
+- displayName
+- startDate
+- endDate
+- boardExamYear
+- curriculumVersion
+- status
+- isDefault
+- createdAt
+- updatedAt
+
+Support multiple academic sessions.
+
+### 3. subjects
+
+Fields:
+- subjectId
+- subjectCode
+- subjectName
+- subjectType
+- language
+- academicSessionId
+- description
+- syllabusReference
+- assessmentStructure
+- totalMarks
+- theoryMarks
+- practicalMarks
+- examinationDuration
+- negativeMarkingRules
+- displayOrder
+- isActive
+- createdAt
+- updatedAt
+
+A subject must be independently configurable.
+
+### 4. chapters
+
+Fields:
+- chapterId
+- subjectId
+- academicSessionId
+- unitId
+- chapterNumber
+- chapterName
+- description
+- syllabusStatus
+- totalTopics
+- displayOrder
+- estimatedStudyTime
+- learningObjectives
+- isActive
+- createdAt
+- updatedAt
+
+### 5. units
+
+Fields:
+- unitId
+- subjectId
+- academicSessionId
+- unitName
+- description
+- displayOrder
+- isActive
+
+### 6. topics
+
+Fields:
+- topicId
+- subjectId
+- chapterId
+- topicName
+- description
+- learningObjectives
+- difficulty
+- displayOrder
+- syllabusStatus
+- isActive
+
+### 7. syllabusVersions
+
+Fields:
+- versionId
+- academicSessionId
+- subjectId
+- versionName
+- officialSource
+- sourceUrl
+- publicationDate
+- effectiveDate
+- verifiedStatus
+- uploadedBy
+- createdAt
+
+### 8. syllabusPortions
+
+Fields:
+- portionId
+- syllabusVersionId
+- subjectId
+- chapterId
+- topicId
+- status: included, deleted, optional, excluded, pendingVerification
+- officialReference
+- notes
+- effectiveDate
+
+Do not assume that chapters or topics from an older academic session remain in the new session.
+
+---
+
+## B. Question bank collections
+
+### 9. questions
+
+This is one of the most important collections.
+
+Every question must have a standardised schema.
+
+Fields:
+
+Identity:
+- questionId
+- questionType
+- subjectId
+- academicSessionId
+- chapterId
+- topicIds
+- unitId
+
+Question content:
+- questionText
+- questionTextFormat
+- questionImages
+- diagrams
+- tables
+- mathematicalExpressions
+- chemicalEquations
+- codeSnippet
+- answerOptions
+
+Answer information:
+- correctAnswer
+- acceptedAnswers
+- explanation
+- solutionSteps
+- markingScheme
+- keyPoints
+- answerImages
+
+Classification:
+- sourceType
+- sourceYear
+- sourcePaperId
+- questionNumber
+- difficulty
+- marks
+- estimatedTime
+- cognitiveSkill
+- competencyType
+- tags
+
+Verification:
+- verificationStatus
+- verifiedBy
+- verifiedAt
+- sourceDocument
+- sourcePage
+- sourceReference
+- aiGenerated
+- aiConfidence
+- publicationStatus
+
+Metadata:
+- createdAt
+- updatedAt
+- createdBy
+- version
+- isActive
+
+Support these question types:
+
+- Single-choice MCQ.
+- Multiple-select MCQ.
+- Assertion and Reason.
+- True or False.
+- Fill in the blanks.
+- Match the following.
+- Numerical problems.
+- Short-answer questions.
+- Long-answer questions.
+- Case-study questions.
+- Passage-based questions.
+- Diagram-based questions.
+- Coding questions.
+- Output-prediction questions.
+- Mathematical proof questions.
+
+The schema must support both objective and subjective answers.
+
+Never force all questions into an MCQ structure.
+
+### 10. questionSources
+
+Store:
+- sourceId
+- sourceType
+- sourceName
+- sourceYear
+- sourceUrl
+- documentId
+- publicationDate
+- officialStatus
+- copyrightInformation
+- verificationStatus
+
+Supported sources:
+
+- Official CBSE PYQ.
+- Official CBSE sample paper.
+- NCERT textbook.
+- NCERT exercise.
+- Teacher-added.
+- AI-generated.
+- Other verified educational resources.
+
+### 11. questionCollections
+
+Allow administrators to create:
+- Important questions.
+- Chapter-wise question sets.
+- Revision collections.
+- Competency-based question collections.
+- Predicted question collections.
+- Custom examination collections.
+
+### 12. questionReports
+
+Students and administrators can report:
+- Incorrect answers.
+- Incorrect explanations.
+- Duplicate questions.
+- Incorrect syllabus mapping.
+- Missing diagrams.
+- Source attribution problems.
+
+---
+
+## C. Resources and examination papers
+
+### 13. resources
+
+Store:
+- resourceId
+- title
+- description
+- resourceType
+- subjectId
+- chapterId
+- academicSessionId
+- storagePath
+- sourceUrl
+- uploadedBy
+- verificationStatus
+- createdAt
+
+Support PDFs, images, documents and reference materials.
+
+### 14. papers
+
+Store:
+- paperId
+- title
+- subjectId
+- academicSessionId
+- paperType
+- examinationYear
+- totalMarks
+- duration
+- questionIds
+- sections
+- instructions
+- markingSchemeResourceId
+- sourceId
+- verificationStatus
+- isPublished
+
+Support complete CBSE sample papers and previous-year examination papers.
+
+### 15. paperSections
+
+Store reusable examination section configurations:
+- sectionId
+- paperId
+- sectionName
+- instructions
+- questionIds
+- questionCount
+- marksPerQuestion
+- displayOrder
+
+---
+
+## D. Student collections
+
+### 16. users
+
+Fields:
+- userId
+- displayName
+- email
+- profileImage
+- role
+- accountStatus
+- selectedAcademicSession
+- selectedSubjectIds
+- schoolName (optional)
+- examDate
+- dailyStudyGoal
+- preferredStudyTime
+- createdAt
+- updatedAt
+- lastLoginAt
+
+Roles:
+- student
+- administrator
+
+Use secure role management. Never allow users to grant themselves administrator privileges.
+
+### 17. studentProfiles
+
+Store:
+- userId
+- academicSessionId
+- subjectIds
+- chapterProgress
+- examinationGoals
+- studyPreferences
+- completedOnboarding
+- createdAt
+- updatedAt
+
+### 18. studentSubjectProgress
+
+Store:
+- userId
+- subjectId
+- academicSessionId
+- totalQuizzes
+- totalQuestionsAttempted
+- correctAnswers
+- incorrectAnswers
+- accuracy
+- averageScore
+- completedChapters
+- weakTopics
+- lastPractisedAt
+
+### 19. chapterProgress
+
+Store:
+- userId
+- subjectId
+- chapterId
+- completionPercentage
+- masteryScore
+- questionsAttempted
+- accuracy
+- revisionCount
+- status
+- lastPractisedAt
+
+### 20. bookmarks
+
+Store:
+- bookmarkId
+- userId
+- questionId
+- subjectId
+- chapterId
+- notes
+- createdAt
+
+### 21. mistakeNotebook
+
+Store:
+- mistakeId
+- userId
+- questionId
+- subjectId
+- chapterId
+- selectedAnswer
+- correctAnswer
+- mistakeCategory
+- notes
+- revisionStatus
+- nextRevisionDate
+- createdAt
+- updatedAt
+
+### 22. flashcards
+
+Store:
+- flashcardId
+- subjectId
+- chapterId
+- topicId
+- front
+- back
+- explanation
+- sourceType
+- difficulty
+- verificationStatus
+
+### 23. studentFlashcardProgress
+
+Store:
+- userId
+- flashcardId
+- confidenceLevel
+- nextReviewDate
+- repetitionCount
+- lastReviewedAt
+
+---
+
+## E. Quiz and examination engine collections
+
+### 24. quizTemplates
+
+Store:
+- templateId
+- templateName
+- quizType
+- subjectId
+- academicSessionId
+- chapterIds
+- questionTypes
+- questionSources
+- difficultyDistribution
+- defaultQuestionCount
+- defaultDuration
+- markingConfiguration
+- isActive
+
+### 25. quizzes
+
+Store:
+- quizId
+- userId
+- title
+- quizType
+- subjectId
+- chapterIds
+- topicIds
+- questionIds
+- questionCount
+- duration
+- totalMarks
+- markingConfiguration
+- randomisationSettings
+- createdAt
+- expiresAt
+- status
+
+### 26. quizAttempts
+
+Store:
+- attemptId
+- quizId
+- userId
+- startTime
+- endTime
+- serverDeadline
+- answers
+- questionStatus
+- markedForReview
+- score
+- maximumScore
+- accuracy
+- timeSpent
+- suspiciousActivitySummary
+- submissionStatus
+- createdAt
+- updatedAt
+
+For large examinations, store answers in a scalable subcollection or dedicated answer documents instead of creating oversized Firestore documents.
+
+### 27. quizResults
+
+Store:
+- resultId
+- attemptId
+- userId
+- subjectId
+- chapterBreakdown
+- topicBreakdown
+- correctCount
+- incorrectCount
+- skippedCount
+- score
+- maximumScore
+- percentage
+- timeSpent
+- improvementSuggestions
+- completedAt
+
+### 28. examinationSessions
+
+Store:
+- examinationId
+- userId
+- paperId
+- startTime
+- serverDeadline
+- endTime
+- examinationStatus
+- violationCount
+- submissionStatus
+
+### 29. examinationActivity
+
+Store:
+- activityId
+- examinationId
+- userId
+- activityType
+- timestamp
+- metadata
+- severity
+
+### 30. answerEvaluations
+
+Store:
+- evaluationId
+- userId
+- attemptId
+- questionId
+- submittedAnswer
+- awardedMarks
+- maximumMarks
+- feedback
+- missingPoints
+- suggestedAnswer
+- evaluationStatus
+- createdAt
+
+AI evaluation must be clearly labelled as estimated feedback.
+
+---
+
+## F. Study planning and engagement
+
+### 31. studyPlans
+
+Fields:
+- planId
+- userId
+- academicSessionId
+- examinationDate
+- dailyStudyTarget
+- selectedSubjects
+- generatedSchedule
+- status
+- createdAt
+- updatedAt
+
+### 32. studyTasks
+
+Fields:
+- taskId
+- userId
+- planId
+- subjectId
+- chapterId
+- taskType
+- taskName
+- scheduledDate
+- estimatedDuration
+- completionStatus
+- completedAt
+
+### 33. studySessions
+
+Store actual study duration and activity.
+
+### 34. achievements
+
+Store available achievement definitions.
+
+### 35. studentAchievements
+
+Store achievement progress for each student.
+
+### 36. notifications
+
+Store:
+- notificationId
+- userId
+- title
+- message
+- notificationType
+- readStatus
+- createdAt
+
+---
+
+## G. Administration and platform management
+
+### 37. adminLogs
+
+Record administrative changes.
+
+### 38. imports
+
+Record PDF, CSV and JSON import jobs, processing status, errors and verification results.
+
+### 39. aiGenerationJobs
+
+Record:
+- jobId
+- userId
+- generationType
+- subjectId
+- chapterIds
+- requestedQuestionCount
+- model
+- status
+- outputReferences
+- validationStatus
+- createdAt
+
+### 40. systemReports
+
+Store application errors, operational health information and important system events.
+
+---
+
+# PART 4 — DATABASE DESIGN REQUIREMENTS
+
+Implement the complete schema above before building application functionality.
+
+Important requirements:
+
+1. Use stable IDs.
+2. Use server timestamps.
+3. Use academicSessionId wherever academic data is version-dependent.
+4. Avoid hardcoded subject and chapter arrays in frontend code.
+5. Use references or IDs consistently.
+6. Avoid oversized Firestore documents.
+7. Use subcollections for scalable records where appropriate.
+8. Create required composite indexes.
+9. Create database validation utilities.
+10. Document every collection and field.
+11. Include schema versioning.
+12. Include migration utilities.
+13. Include seed-data scripts.
+14. Include export and backup procedures.
+15. Include pagination for large question collections.
+16. Use transactions or batched writes where appropriate.
+
+Create the complete initial Firestore Security Rules and Storage Security Rules.
+
+Create a complete database architecture document in the project repository.
+
+Do not create insecure placeholder rules.
+
+Before declaring the database complete, check that every application feature has corresponding data structures.
+
+---
+
+# PART 5 — INITIAL SUBJECT CONFIGURATION
+
+Create provisional subject entries:
+
+Tamil — 106
+English Core — 301
+Mathematics — 041
+Physics — 042
+Chemistry — 043
+Computer Science — 083
+
+The student must be able to change subjects.
+
+An administrator must be able to:
+- Add subjects.
+- Edit subject names.
+- Edit subject codes.
+- Deactivate subjects.
+- Add new academic sessions.
+- Import new syllabus versions.
+- Add, edit and remove chapters.
+- Update syllabus portions.
+- Add topics.
+
+Do not assume these six subjects are confirmed.
+
+Use the correct official CBSE subject syllabus for the relevant session.
+
+Never fabricate an official chapter list.
+
+If an official syllabus resource is unavailable, clearly mark the subject data as pending verification.
+
+---
+
+# PART 6 — COMPLETE STUDENT EXPERIENCE
+
+Build the following pages.
+
+## 1. Landing page
+
+Include:
+- Platform introduction.
+- Features.
+- Login.
+- Registration.
+- Academic information.
+- Start practising.
+
+## 2. Authentication
+
+Include:
+- Email/password registration.
+- Login.
+- Password recovery.
+- Logout.
+- Protected routes.
+- Role-based access.
+
+## 3. Onboarding
+
+Allow students to:
+- Enter their name.
+- Select academic session.
+- Select subjects.
+- Confirm their subject combination.
+- Set examination date.
+- Set daily study target.
+- Choose study preferences.
+
+## 4. Student dashboard
+
+Show:
+- Welcome section.
+- Upcoming board exam countdown.
+- Today's study goals.
+- Subject cards.
+- Chapter completion.
+- Recent quizzes.
+- Performance statistics.
+- Weak chapters.
+- Revision reminders.
+- Daily streak.
+- Quick practice button.
+
+## 5. Subject library
+
+Display subjects dynamically from Firestore.
+
+Each subject should show:
+- Subject code.
+- Chapters.
+- Syllabus status.
+- Progress.
+- Previous performance.
+
+## 6. Chapter library
+
+Show:
+- Chapter name.
+- Topics.
+- Learning objectives.
+- Syllabus inclusion.
+- Practice questions.
+- Chapter progress.
+- Revision resources.
+
+## 7. Quiz generator
+
+Allow configuration of:
+- Subject.
+- Multiple chapters.
+- Topics.
+- Number of questions.
+- Difficulty.
+- Question type.
+- Question source.
+- Duration.
+- Marking rules.
+
+Provide a question availability preview before starting.
+
+Do not promise a specific question count if the approved bank does not contain enough questions.
+
+Offer AI generation as an optional alternative.
+
+## 8. Examination interface
+
+Build a proper exam environment with:
+- Countdown timer.
+- Question navigation.
+- Previous and next controls.
+- Question palette.
+- Mark for review.
+- Answer selection.
+- Autosave.
+- Submission confirmation.
+- Automatic submission at deadline.
+- Section navigation.
+- Question status indicators.
+
+Support objective and descriptive questions.
+
+## 9. Results page
+
+Show:
+- Total marks.
+- Percentage.
+- Correct answers.
+- Incorrect answers.
+- Skipped questions.
+- Time spent.
+- Chapter-wise analysis.
+- Topic-wise analysis.
+- Answer explanations.
+- Suggested revision.
+- Retake quiz.
+
+## 10. Performance dashboard
+
+Include:
+- Subject comparison.
+- Chapter mastery.
+- Accuracy trends.
+- Historical scores.
+- Time efficiency.
+- Weak topic analysis.
+- Improvement tracking.
+
+## 11. Revision centre
+
+Include:
+- Mistake notebook.
+- Saved questions.
+- Flashcards.
+- Weak topic practice.
+- Spaced repetition.
+- Rapid revision.
+
+## 12. Study planner
+
+Generate a schedule using:
+- Examination date.
+- Remaining chapters.
+- Daily available study time.
+- Subject priorities.
+- Weakness analysis.
+- Revision time.
+- Mock examination time.
+
+Allow students to edit the schedule.
+
+Do not generate unrealistic schedules.
+
+---
+
+# PART 7 — FOUR MAIN QUIZ MODES
+
+Implement:
+
+### Quick Quiz
+- 5–15 questions.
+- Short duration.
+- Fast feedback.
+- Chapter-specific or mixed.
+
+### Chapter Practice
+- Unlimited practice where available.
+- Optional timer.
+- Immediate explanations.
+- Custom question types.
+
+### Long Quiz
+- 30–60 questions.
+- Multiple chapters.
+- Custom time.
+- Mixed difficulty.
+- Detailed result analysis.
+
+### Full Board Mock Examination
+- Official paper structure where verified.
+- Correct subject-specific marks.
+- Correct examination duration.
+- Section-based layout.
+- Appropriate marking scheme.
+- No fabricated official paper formats.
+
+Also implement dedicated PYQ, NCERT and predicted-question modes.
+
+---
+
+# PART 8 — QUESTION GENERATION AND AI
+
+Use Gemini for:
+
+1. Generating new chapter questions.
+2. Creating competency-based questions.
+3. Creating assertion-reason questions.
+4. Creating numerical practice problems.
+5. Generating explanations.
+6. Creating flashcards.
+7. Evaluating descriptive answers.
+8. Analysing weak areas.
+9. Creating revision quizzes.
+10. Creating predicted board-style practice papers.
+
+Every generated question must be associated with:
+- Academic session.
+- Subject.
+- Chapter.
+- Topic.
+- Question type.
+- Difficulty.
+- Marks.
+- Answer.
+- Explanation.
+- Generation source.
+- Verification status.
+
+Use structured JSON output and validate it before storing.
+
+Prevent duplicate questions.
+
+Use separate labels for:
+- Actual PYQ.
+- Official sample-paper question.
+- NCERT question.
+- AI-generated practice.
+- Predicted board-style question.
+
+Never fabricate PYQs.
+
+Never claim AI predictions are guaranteed to appear in the examination.
+
+Never silently change an approved question's answer.
+
+Provide an administrator review and approval workflow.
+
+---
+
+# PART 9 — DOCUMENT AND QUESTION IMPORT SYSTEM
+
+Build an administrator resource-import system.
+
+Support:
+- PDF uploads.
+- CSV question imports.
+- JSON question imports.
+- Official question papers.
+- Marking schemes.
+- Syllabus documents.
+- NCERT resources.
+
+For PDF processing:
+1. Upload to Firebase Storage.
+2. Extract text using a suitable backend processing solution.
+3. Detect question boundaries.
+4. Detect question numbers.
+5. Identify marks and question types where possible.
+6. Map questions to subjects and chapters.
+7. Extract answer keys when available.
+8. Preserve original page references.
+9. Show extracted questions for review.
+10. Allow corrections before publishing.
+
+If OCR or mathematical extraction is uncertain, flag it for manual review.
+
+Never automatically publish unverified extracted answers.
+
+---
+
+# PART 10 — ANTI-CHEAT SYSTEM
+
+Implement reasonable browser-level exam protections.
+
+Features:
+- Detect tab switching.
+- Detect focus loss.
+- Detect fullscreen exit.
+- Disable ordinary copying and pasting during examinations.
+- Disable ordinary text selection in the exam interface.
+- Detect common keyboard shortcuts where feasible.
+- Record suspicious activity.
+- Randomise question order.
+- Randomise MCQ options where safe.
+- Use server-authoritative deadlines.
+- Prevent refreshing from resetting examinations.
+- Autosave answers.
+- Configurable violation warnings.
+- Configurable automatic submission.
+
+The administrator must be able to configure restrictions.
+
+Clearly explain that browser-based protections cannot prevent external-device cheating or guarantee complete security.
+
+Do not collect unnecessary personal information or secretly activate a camera or microphone.
+
+---
+
+# PART 11 — ADMINISTRATOR DASHBOARD
+
+Build a complete protected administrator panel.
+
+Administrator capabilities:
+
+1. Manage users.
+2. Manage roles.
+3. Manage academic sessions.
+4. Manage subjects.
+5. Manage subject codes.
+6. Manage units.
+7. Manage chapters.
+8. Manage topics.
+9. Manage syllabus versions.
+10. Manage deleted portions.
+11. Upload question papers.
+12. Import questions.
+13. Edit questions.
+14. Verify PYQs.
+15. Review AI-generated questions.
+16. Approve and reject questions.
+17. Manage question collections.
+18. Configure quiz templates.
+19. Configure examination rules.
+20. Manage study resources.
+21. Manage global application settings.
+22. View system logs.
+23. Export database information.
+24. Run data validation reports.
+25. Manage academic sessions.
+
+All ordinary academic content changes must be possible from the administrator panel without editing source code.
+
+Use secure role verification on the backend.
+
+---
+
+# PART 12 — SECURITY AND RELIABILITY
+
+This is a critical requirement.
+
+Implement:
+
+- Firebase Authentication.
+- Role-based access control.
+- Server-side permission validation.
+- Firestore Security Rules.
+- Storage Security Rules.
+- Firebase App Check.
+- Secure API keys.
+- Cloud Functions for privileged operations.
+- Input validation.
+- Output validation.
+- Rate limiting.
+- Protection against unauthorised answer access.
+- Protection against score manipulation.
+- Server-side examination timing.
+- Safe error handling.
+- Audit logs for administrative operations.
+
+Never trust the frontend for:
+- User roles.
+- Quiz deadlines.
+- Official answer keys.
+- Examination scores.
+- Question verification.
+- Administrative permissions.
+
+Students must never have direct write access to protected academic records or administrator configuration.
+
+Do not use test-mode Firestore rules in production.
+
+---
+
+# PART 13 — UI AND DESIGN DIRECTION
+
+Create a polished premium educational product.
+
+Design direction:
+- Modern academic dashboard.
+- Dark and light themes.
+- Professional typography.
+- Clean layouts.
+- Subtle animations.
+- Smooth transitions.
+- Carefully designed subject cards.
+- Clear progress indicators.
+- Beautiful charts.
+- Distraction-free examination screen.
+
+Avoid excessive gradients, unnecessary decorations and distracting animations during exams.
+
+The examination screen should prioritise concentration and readability.
+
+Use a responsive layout for desktops, tablets and mobile devices.
+
+Ensure accessibility and keyboard navigation.
+
+---
+
+# PART 14 — TESTING AND QUALITY ASSURANCE
+
+Before deployment, test:
+
+1. Registration.
+2. Login.
+3. Password recovery.
+4. Student onboarding.
+5. Subject selection.
+6. Chapter navigation.
+7. Database reads and writes.
+8. Question imports.
+9. Quiz generation.
+10. Answer submission.
+11. Autosave.
+12. Deadline enforcement.
+13. Automatic submission.
+14. Scoring.
+15. Results.
+16. Analytics.
+17. Admin permissions.
+18. Security rules.
+19. AI question generation.
+20. File uploads.
+21. Mobile layouts.
+22. Error handling.
+
+Create automated tests for important application logic.
+
+Verify that students cannot access another student's private data.
+
+Verify that students cannot retrieve protected answer keys before submission.
+
+Verify that unauthorised users cannot modify academic content.
+
+Do not declare the application production-ready if critical security or examination functions are broken.
+
+---
+
+# PART 15 — DEPLOYMENT
+
+I want the actual website hosted and accessible through a public URL.
+
+Use the most appropriate supported Firebase deployment solution.
+
+Deployment requirements:
+
+1. Connect the project to the correct Firebase project.
+2. Enable all required Firebase services.
+3. Configure Authentication providers.
+4. Create the Firestore database.
+5. Deploy Firestore Security Rules.
+6. Deploy Storage Security Rules.
+7. Deploy Firestore indexes.
+8. Deploy Cloud Functions.
+9. Configure environment variables.
+10. Configure Gemini API securely.
+11. Configure Firebase App Check.
+12. Build the production application.
+13. Run production checks.
+14. Deploy the website.
+15. Open and verify the deployed website.
+16. Test authentication and major functionality against production.
+
+Do not provide a fabricated hosting URL.
+
+Do not claim deployment succeeded unless the hosting platform confirms success and the deployed URL has been checked.
+
+If credentials, billing activation, Firebase project selection or explicit permissions require user interaction, stop at that exact step and clearly explain what I need to do.
+
+Do not silently substitute mock services for Firebase.
+
+Do not expose secrets in the repository.
+
+---
+
+# PART 16 — PROJECT DOCUMENTATION
+
+Create:
+
+- README.md
+- DATABASE_SCHEMA.md
+- FIRESTORE_SECURITY_RULES.md
+- STORAGE_SECURITY_RULES.md
+- FIREBASE_SETUP.md
+- DEPLOYMENT.md
+- AI_CONFIGURATION.md
+- QUESTION_IMPORT_GUIDE.md
+- ADMIN_GUIDE.md
+- TESTING.md
+- .env.example
+- Firestore index configuration
+- Database seed scripts
+- Migration scripts
+
+Document every required environment variable and Firebase configuration step.
+
+---
+
+# PART 17 — DEVELOPMENT EXECUTION ORDER
+
+Follow this exact sequence.
+
+PHASE 1:
+Inspect the available development environment and plan the complete architecture.
+
+PHASE 2:
+Create the complete Firestore schema, security rules, indexes and initial seed structure.
+
+PHASE 3:
+Configure Firebase Authentication, Storage and Cloud Functions.
+
+PHASE 4:
+Build the application foundation and design system.
+
+PHASE 5:
+Build student registration, onboarding and dashboard.
+
+PHASE 6:
+Build subjects, chapters, syllabus management and resources.
+
+PHASE 7:
+Build the question bank and import system.
+
+PHASE 8:
+Build the complete quiz and examination engine.
+
+PHASE 9:
+Build PYQ practice, NCERT practice and AI question generation.
+
+PHASE 10:
+Build performance analytics, mistake notebook, flashcards and study planner.
+
+PHASE 11:
+Build the complete administrator dashboard.
+
+PHASE 12:
+Implement anti-cheat functionality and security hardening.
+
+PHASE 13:
+Run all tests and resolve critical problems.
+
+PHASE 14:
+Deploy the application and verify the public URL.
+
+Do not skip phases.
+
+Do not create fake functionality merely to complete a milestone.
+
+Do not leave important buttons disconnected.
+
+---
+
+# FINAL ACCEPTANCE CRITERIA
+
+The project is considered complete only when:
+
+- The website works.
+- Firebase is genuinely connected.
+- Firestore is correctly configured.
+- Security rules are deployed.
+- Authentication works.
+- Students can select subjects and chapters.
+- Questions can be managed.
+- Quizzes can be generated.
+- Timed examinations work.
+- Answers are saved.
+- Results are calculated correctly.
+- AI features operate securely.
+- Administrators can manage academic content.
+- Students can track their progress.
+- The application is deployed.
+- The real public URL is verified.
+- Documentation is available.
+
+Start by planning the entire architecture and implementing the complete initial database foundation.
+
+Do not begin with a superficial homepage.
+
+Prioritise correctness, security, maintainability, database extensibility and a working examination engine over visual shortcuts.
+
+I want a finished educational product, not a prototype.

@@ -1,0 +1,51 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'ekshadow143@gmail.com'
+      );
+    }
+
+    // Verified academic resources, syllabi, NCERT PDFs, and sample papers
+    match /resources/{subjectId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin()
+        && request.resource.size <= 25 * 1024 * 1024
+        && request.resource.contentType.matches('application/pdf|image/.*|text/csv|application/json');
+    }
+
+    // Admin question-paper / CSV / JSON imports staging
+    match /imports/{userId}/{fileName} {
+      allow read: if isAdmin();
+      allow write: if isAdmin()
+        && request.auth.uid == userId
+        && request.resource.size <= 25 * 1024 * 1024;
+    }
+
+    // Question diagram images
+    match /question-media/{questionId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin()
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    // Student profile avatars (owner-scoped)
+    match /avatars/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn()
+        && request.auth.uid == userId
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+  }
+}

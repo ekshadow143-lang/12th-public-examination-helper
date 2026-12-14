@@ -52,9 +52,17 @@ test('storage.rules blocks unauthenticated reads/writes and enforces MIME & file
   assert.match(storageRulesText, /contentType/);
 });
 
+test('academic collections require verified sign-in and block unauthenticated scraping', () => {
+  assert.doesNotMatch(rulesText, /allow\s+list\s*:\s*if\s+true\s*;/);
+  assert.match(rulesText, /match \/appConfig\/\{configId\}\s*\{\s*allow get:\s*if isValidId\(configId\) && isVerifiedUser\(\);/);
+  assert.match(rulesText, /match \/subjects\/\{subjectId\}\s*\{\s*allow get:\s*if isValidId\(subjectId\) && isVerifiedUser\(\)/);
+  assert.match(rulesText, /match \/questions\/\{questionId\}\s*\{\s*allow get:\s*if isValidId\(questionId\) && isVerifiedUser\(\)/);
+});
+
 test('firebase-blueprint.json defines core CBSE collections', () => {
   const cols = Object.keys(blueprint.firestore || {});
   assert.ok(cols.length >= 10, `Expected >=10 collections in blueprint, got ${cols.length}`);
 });
 
 console.log(`\nAll ${passed} Firestore & Storage security rules checks passed.`);
+

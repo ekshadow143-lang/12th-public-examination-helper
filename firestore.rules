@@ -40,6 +40,7 @@ service cloud.firestore {
     function isAdmin() {
       return isVerifiedUser() && (
         request.auth.token.email == 'ekshadow143@gmail.com' ||
+        request.auth.token.email == 'devilgammeryt123@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -651,15 +652,15 @@ service cloud.firestore {
 
     // ==================== GLOBAL ACADEMIC COLLECTIONS ====================
     match /appConfig/{configId} {
-      allow get: if isValidId(configId);
+      allow get: if isValidId(configId) && isVerifiedUser();
       allow list: if false;
       allow create, update: if isAdmin() && isValidId(configId) && isValidAppConfig(incoming()) && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(configId);
     }
 
     match /academicSessions/{sessionId} {
-      allow get: if isValidId(sessionId);
-      allow list: if true;
+      allow get: if isValidId(sessionId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && (existing().status in ['active', 'upcoming'] || isAdmin());
       allow create: if isAdmin() && isValidId(sessionId) && isValidAcademicSession(incoming())
         && incoming().sessionId == sessionId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isAdmin() && isValidId(sessionId) && isValidAcademicSession(incoming())
@@ -668,8 +669,8 @@ service cloud.firestore {
     }
 
     match /subjects/{subjectId} {
-      allow get: if isValidId(subjectId);
-      allow list: if existing().isActive == true || isAdmin();
+      allow get: if isValidId(subjectId) && isVerifiedUser() && (existing().isActive == true || isAdmin());
+      allow list: if isVerifiedUser() && (existing().isActive == true || isAdmin());
       allow create: if isAdmin() && isValidId(subjectId) && isValidSubject(incoming())
         && incoming().subjectId == subjectId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isAdmin() && isValidId(subjectId) && isValidSubject(incoming())
@@ -678,29 +679,29 @@ service cloud.firestore {
     }
 
     match /units/{unitId} {
-      allow get: if isValidId(unitId) && isSignedIn();
-      allow list: if isSignedIn() && (existing().isActive == true || isAdmin());
+      allow get: if isValidId(unitId) && isVerifiedUser() && (existing().isActive == true || isAdmin());
+      allow list: if isVerifiedUser() && (existing().isActive == true || isAdmin());
       allow create, update: if isAdmin() && isValidId(unitId) && isValidUnit(incoming()) && incoming().unitId == unitId;
       allow delete: if isAdmin() && isValidId(unitId);
     }
 
     match /textbooks/{textbookId} {
-      allow get: if isValidId(textbookId) && isSignedIn() && (existing().isActive == true || isAdmin());
-      allow list: if isSignedIn() && (existing().isActive == true || isAdmin());
+      allow get: if isValidId(textbookId) && isVerifiedUser() && (existing().isActive == true || isAdmin());
+      allow list: if isVerifiedUser() && (existing().isActive == true || isAdmin());
       allow create, update: if isAdmin() && isValidId(textbookId) && isValidTextbook(incoming()) && incoming().textbookId == textbookId;
       allow delete: if isAdmin() && isValidId(textbookId);
     }
 
     match /sharedMaterials/{materialId} {
-      allow get: if isValidId(materialId) && isSignedIn() && (existing().isPublished == true || isAdmin());
-      allow list: if isSignedIn() && (existing().isPublished == true || isAdmin());
+      allow get: if isValidId(materialId) && isVerifiedUser() && (existing().isPublished == true || isAdmin());
+      allow list: if isVerifiedUser() && (existing().isPublished == true || isAdmin());
       allow create, update: if isAdmin() && isValidId(materialId) && isValidSharedMaterial(incoming()) && incoming().materialId == materialId;
       allow delete: if isAdmin() && isValidId(materialId);
     }
 
     match /chapters/{chapterId} {
-      allow get: if isValidId(chapterId) && isSignedIn();
-      allow list: if isSignedIn() && (existing().isActive == true || isAdmin());
+      allow get: if isValidId(chapterId) && isVerifiedUser() && (existing().isActive == true || isAdmin());
+      allow list: if isVerifiedUser() && (existing().isActive == true || isAdmin());
       allow create: if isAdmin() && isValidId(chapterId) && isValidChapter(incoming())
         && incoming().chapterId == chapterId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isAdmin() && isValidId(chapterId) && isValidChapter(incoming())
@@ -709,31 +710,31 @@ service cloud.firestore {
     }
 
     match /topics/{topicId} {
-      allow get: if isValidId(topicId) && isSignedIn();
-      allow list: if isSignedIn() && (existing().isActive == true || isAdmin());
+      allow get: if isValidId(topicId) && isVerifiedUser() && (existing().isActive == true || isAdmin());
+      allow list: if isVerifiedUser() && (existing().isActive == true || isAdmin());
       allow create, update: if isAdmin() && isValidId(topicId) && isValidTopic(incoming()) && incoming().topicId == topicId;
       allow delete: if isAdmin() && isValidId(topicId);
     }
 
     match /syllabusVersions/{versionId} {
-      allow get: if isValidId(versionId) && isSignedIn();
-      allow list: if isSignedIn();
+      allow get: if isValidId(versionId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && (existing().verifiedStatus in ['verified', 'pending_verification'] || isAdmin());
       allow create: if isAdmin() && isValidId(versionId) && isValidSyllabusVersion(incoming()) && incoming().createdAt == request.time;
       allow update: if isAdmin() && isValidId(versionId) && isValidSyllabusVersion(incoming()) && incoming().createdAt == existing().createdAt;
       allow delete: if isAdmin() && isValidId(versionId);
     }
 
     match /syllabusPortions/{portionId} {
-      allow get: if isValidId(portionId) && isSignedIn();
-      allow list: if isSignedIn();
+      allow get: if isValidId(portionId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && (existing().status in ['included', 'deleted', 'optional', 'excluded', 'pendingVerification'] || isAdmin());
       allow create, update: if isAdmin() && isValidId(portionId) && isValidSyllabusPortion(incoming()) && incoming().portionId == portionId;
       allow delete: if isAdmin() && isValidId(portionId);
     }
 
     // ==================== QUESTION BANK & SOLUTIONS ====================
     match /questions/{questionId} {
-      allow get: if isValidId(questionId) && isSignedIn() && (existing().publicationStatus == 'published' || isAdmin());
-      allow list: if isSignedIn() && (existing().publicationStatus == 'published' || isAdmin());
+      allow get: if isValidId(questionId) && isVerifiedUser() && (existing().publicationStatus == 'published' || isAdmin());
+      allow list: if isVerifiedUser() && (existing().publicationStatus == 'published' || isAdmin());
       allow create: if isAdmin() && isValidId(questionId) && isValidQuestion(incoming())
         && incoming().questionId == questionId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isAdmin() && isValidId(questionId) && isValidQuestion(incoming())
@@ -742,8 +743,8 @@ service cloud.firestore {
     }
 
     match /aiTextbookQuestions/{questionId} {
-      allow get: if isValidId(questionId) && isSignedIn() && (existing().publicationStatus == 'published' || isAdmin());
-      allow list: if isSignedIn() && (existing().publicationStatus == 'published' || isAdmin());
+      allow get: if isValidId(questionId) && isVerifiedUser() && (existing().publicationStatus == 'published' || isAdmin());
+      allow list: if isVerifiedUser() && (existing().publicationStatus == 'published' || isAdmin());
       allow create: if isAdmin() && isValidId(questionId) && isValidQuestion(incoming())
         && incoming().questionId == questionId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if isAdmin() && isValidId(questionId) && isValidQuestion(incoming())
@@ -763,14 +764,14 @@ service cloud.firestore {
     }
 
     match /questionSources/{sourceId} {
-      allow get: if isValidId(sourceId) && isSignedIn();
-      allow list: if isSignedIn();
+      allow get: if isValidId(sourceId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && (existing().sourceId is string || isAdmin());
       allow create, update, delete: if isAdmin() && isValidId(sourceId);
     }
 
     match /questionCollections/{collectionId} {
-      allow get: if isValidId(collectionId) && isSignedIn() && (existing().isPublished == true || isAdmin());
-      allow list: if isSignedIn() && (existing().isPublished == true || isAdmin());
+      allow get: if isValidId(collectionId) && isVerifiedUser() && (existing().isPublished == true || isAdmin());
+      allow list: if isVerifiedUser() && (existing().isPublished == true || isAdmin());
       allow create, update, delete: if isAdmin() && isValidId(collectionId);
     }
 
@@ -794,14 +795,14 @@ service cloud.firestore {
 
     // ==================== RESOURCES & PAPERS ====================
     match /resources/{resourceId} {
-      allow get: if isValidId(resourceId) && isSignedIn();
-      allow list: if isSignedIn() && (existing().verificationStatus == 'verified' || isAdmin());
+      allow get: if isValidId(resourceId) && isVerifiedUser() && (existing().verificationStatus == 'verified' || isAdmin());
+      allow list: if isVerifiedUser() && (existing().verificationStatus == 'verified' || isAdmin());
       allow create, update, delete: if isAdmin() && isValidId(resourceId);
     }
 
     match /papers/{paperId} {
-      allow get: if isValidId(paperId) && isSignedIn() && (existing().isPublished == true || isAdmin());
-      allow list: if isSignedIn() && (existing().isPublished == true || isAdmin());
+      allow get: if isValidId(paperId) && isVerifiedUser() && (existing().isPublished == true || isAdmin());
+      allow list: if isVerifiedUser() && (existing().isPublished == true || isAdmin());
       allow create: if isAdmin() && isValidId(paperId) && isValidPaper(incoming())
         && incoming().paperId == paperId && incoming().createdAt == request.time;
       allow update: if isAdmin() && isValidId(paperId) && isValidPaper(incoming())
@@ -810,8 +811,8 @@ service cloud.firestore {
     }
 
     match /paperSections/{sectionId} {
-      allow get: if isValidId(sectionId) && isSignedIn();
-      allow list: if isSignedIn();
+      allow get: if isValidId(sectionId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && (existing().paperId is string || isAdmin());
       allow create, update, delete: if isAdmin() && isValidId(sectionId);
     }
 
@@ -827,7 +828,7 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isOwner(userId) && isValidId(userId) && isValidUserAccount(incoming())
         && incoming().userId == userId
-        && incoming().role == 'student'
+        && (incoming().role == 'student' || (isAdmin() && incoming().role == 'administrator'))
         && incoming().accountStatus == 'active'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -959,8 +960,8 @@ service cloud.firestore {
     }
 
     match /flashcards/{flashcardId} {
-      allow get: if isValidId(flashcardId) && isSignedIn();
-      allow list: if isSignedIn();
+      allow get: if isValidId(flashcardId) && isVerifiedUser() && (existing().sourceType != 'ai_generated' || existing().createdBy == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (existing().sourceType != 'ai_generated' || existing().createdBy == request.auth.uid || isAdmin());
       allow create: if isVerifiedUser() && isValidId(flashcardId) && isValidFlashcard(incoming())
         && incoming().flashcardId == flashcardId && incoming().createdAt == request.time && (
         isAdmin() || (incoming().sourceType == 'ai_generated' && incoming().createdBy == request.auth.uid)
@@ -982,8 +983,8 @@ service cloud.firestore {
 
     // ==================== QUIZ & EXAMINATION ENGINE ====================
     match /quizTemplates/{templateId} {
-      allow get: if isValidId(templateId) && isSignedIn();
-      allow list: if isSignedIn() && (existing().isActive == true || isAdmin());
+      allow get: if isValidId(templateId) && isVerifiedUser() && (existing().isActive == true || isAdmin());
+      allow list: if isVerifiedUser() && (existing().isActive == true || isAdmin());
       allow create, update, delete: if isAdmin() && isValidId(templateId);
     }
 
@@ -1166,8 +1167,8 @@ service cloud.firestore {
     }
 
     match /achievements/{achievementId} {
-      allow get: if isValidId(achievementId) && isSignedIn();
-      allow list: if isSignedIn();
+      allow get: if isValidId(achievementId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && (existing().achievementId is string || isAdmin());
       allow create, update, delete: if isAdmin() && isValidId(achievementId);
     }
 
@@ -1227,8 +1228,8 @@ service cloud.firestore {
     }
 
     match /questionBankStats/{statId} {
-      allow get: if isValidId(statId) && isSignedIn();
-      allow list: if isSignedIn() && existing().totalQuestions >= 0;
+      allow get: if isValidId(statId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && existing().totalQuestions >= 0;
       allow create, update: if isAdmin() && isValidId(statId) && isValidQuestionBankStat(incoming())
         && incoming().statId == statId && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(statId);

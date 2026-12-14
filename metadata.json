@@ -1,0 +1,6 @@
+{
+  "name": "CBSE XII Prep — Board Examination Platform",
+  "description": "Production CBSE Class 12 board examination preparation platform for the 2026-27 session with adaptive quizzes, timed mock exams, analytics, revision tools, and admin curriculum management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1258 @@
+{
+  "entities": {
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Global platform settings, feature flags, and examination defaults.",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "appVersion": { "type": "string", "maxLength": 32 },
+        "schemaVersion": { "type": "integer" },
+        "currentAcademicSessionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "maintenanceMode": { "type": "boolean" },
+        "registrationEnabled": { "type": "boolean" },
+        "announcementBanner": { "type": "string", "maxLength": 500 },
+        "supportedLanguages": { "type": "array" },
+        "defaultQuizSettings": { "type": "object" },
+        "examSecurityDefaults": { "type": "object" },
+        "aiSettings": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appName", "appVersion", "schemaVersion", "currentAcademicSessionId", "maintenanceMode", "updatedAt"]
+    },
+    "AcademicSession": {
+      "title": "AcademicSession",
+      "description": "Academic year configuration (e.g., 2026-27 for 2027 CBSE Board Exams).",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "boardExamYear": { "type": "integer" },
+        "curriculumVersion": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["active", "archived", "upcoming"] },
+        "isDefault": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "displayName", "boardExamYear", "status", "isDefault", "createdAt", "updatedAt"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "CBSE Class 12 subject configuration per academic session.",
+      "type": "object",
+      "properties": {
+        "subjectId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectCode": { "type": "string", "minLength": 2, "maxLength": 16 },
+        "subjectName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "subjectType": { "type": "string", "enum": ["core", "language", "elective"] },
+        "language": { "type": "string", "maxLength": 40 },
+        "academicSessionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "description": { "type": "string", "maxLength": 1000 },
+        "syllabusReference": { "type": "string", "maxLength": 500 },
+        "syllabusStatus": { "type": "string", "enum": ["verified", "pending_verification", "draft"] },
+        "assessmentStructure": { "type": "string", "maxLength": 500 },
+        "prescribedTextbooks": { "type": "array" },
+        "questionPaperPattern": { "type": "string", "maxLength": 4000 },
+        "deletedPortions": { "type": "array" },
+        "officialSyllabusUrl": { "type": "string", "maxLength": 500 },
+        "targetQuestionQuota": { "type": "integer" },
+        "totalMarks": { "type": "integer" },
+        "theoryMarks": { "type": "integer" },
+        "practicalMarks": { "type": "integer" },
+        "examinationDuration": { "type": "integer" },
+        "negativeMarkingRules": { "type": "string", "maxLength": 300 },
+        "displayOrder": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["subjectId", "subjectCode", "subjectName", "subjectType", "academicSessionId", "totalMarks", "theoryMarks", "practicalMarks", "examinationDuration", "isActive", "createdAt", "updatedAt"]
+    },
+    "Unit": {
+      "title": "Unit",
+      "description": "Curriculum unit grouping chapters within a subject.",
+      "type": "object",
+      "properties": {
+        "unitId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academicSessionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unitName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 800 },
+        "marksWeightage": { "type": "integer" },
+        "deletedPortions": { "type": "array" },
+        "displayOrder": { "type": "integer" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["unitId", "subjectId", "academicSessionId", "unitName", "displayOrder", "isActive"]
+    },
+    "Textbook": {
+      "title": "Textbook",
+      "description": "Official NCERT or SCERT Class 12 prescribed textbook per subject and session.",
+      "type": "object",
+      "properties": {
+        "textbookId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academicSessionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "publisher": { "type": "string", "maxLength": 120 },
+        "edition": { "type": "string", "maxLength": 80 },
+        "partNumber": { "type": "integer" },
+        "unitIds": { "type": "array" },
+        "chapterIds": { "type": "array" },
+        "isOfficial": { "type": "boolean" },
+        "displayOrder": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["textbookId", "subjectId", "academicSessionId", "title", "publisher", "edition", "isOfficial", "displayOrder", "isActive"]
+    },
+    "SharedMaterial": {
+      "title": "SharedMaterial",
+      "description": "Shared passage, extract, case study vignette, table, or diagram note linked by questions via materialId.",
+      "type": "object",
+      "properties": {
+        "materialId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chapterId": { "type": "string", "maxLength": 64 },
+        "academicSessionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "materialType": { "type": "string", "enum": ["passage", "extract", "case_study", "table", "diagram_note"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "content": { "type": "string", "minLength": 10, "maxLength": 12000 },
+        "tableRows": { "type": "array" },
+        "sourceReference": { "type": "string", "maxLength": 300 },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["materialId", "subjectId", "academicSessionId", "materialType", "title", "content", "isPublished"]
+    },
+    "Chapter": {
+      "title": "Chapter",
+      "description": "Syllabus chapter mapped to a subject and academic session.",
+      "type": "object",
+      "properties": {
+        "chapterId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academicSessionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unitId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "textbookId": { "type": "string", "maxLength": 64 },
+        "textbookTitle": { "type": "string", "maxLength": 200 },
+        "chapterNumber": { "type": "integer" },
+        "chapterName": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "syllabusStatus": { "type": "string", "enum": ["included", "deleted", "partial", "pending_verification"] },
+        "totalTopics": { "type": "integer" },
+        "displayOrder": { "type": "integer" },
+        "estimatedStudyTime": { "type": "integer" },
+        "learningObjectives": { "type": "array" },
+        "subtopics": { "type": "array" },
+        "deletedPortions": { "type": "array" },
+        "weightageMarks": { "type": "integer" },
+        "complexityScore": { "type": "integer" },
+        "examRelevanceScore": { "type": "integer" },
+        "targetQuestionQuota": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chapterId", "subjectId", "academicSessionId", "chapterNumber", "chapterName", "syllabusStatus", "displayOrder", "isActive", "createdAt", "updatedAt"]
+    },
+    "Topic": {
+      "title": "Topic",
+      "description": "Granular syllabus topic within a chapter.",
+      "type": "object",
+      "properties": {
+        "topicId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chapterId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academicSessionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "topicName": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "subtopics": { "type": "array" },
+        "deletedPortions": { "type": "array" },
+        "learningObjectives": { "type": "array" },
+        "difficulty": { "type": "string", "enum": ["foundation", "standard", "advanced"] },
+        "displayOrder": { "type": "integer" },
+        "syllabusStatus": { "type": "string", "enum": ["included", "deleted", "optional", "excluded", "pendingVerification"] },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["topicId", "subjectId", "chapterId", "topicName", "displayOrder", "syllabusStatus", "isActive"]
+    },
+    "SyllabusVersion": {
+      "title": "SyllabusVersion",
+      "description": "Official CBSE syllabus version document record per session and subject.",
+      "type": "object",
+      "properties": {
+        "versionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academicSessionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "officialSource": { "type": "string", "maxLength": 200 },
+        "sourceUrl": { "type": "string", "maxLength": 500 },
+        "publicationDate": { "type": "string", "maxLength": 40 },
+        "effectiveDate": { "type": "string", "maxLength": 40 },
+        "verifiedStatus": { "type": "string", "enum": ["verified", "pending_verification", "archived"] },
+        "uploadedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["versionId", "academicSessionId", "subjectId", "versionName", "verifiedStatus", "uploadedBy", "createdAt"]
+    },
+    "SyllabusPortion": {
+      "title": "SyllabusPortion",
+      "description": "Session-specific inclusion or deletion status for chapters/topics.",
+      "type": "object",
+      "properties": {
+        "portionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "syllabusVersionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chapterId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "topicId": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["included", "deleted", "optional", "excluded", "pendingVerification"] },
+        "officialReference": { "type": "string", "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "effectiveDate": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["portionId", "syllabusVersionId", "subjectId", "chapterId", "status"]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "Public question stem and metadata (answer keys isolated in questionSolutions).",
+      "type": "object",
+      "properties": {
+        "questionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "questionType": {
+          "type": "string",
+          "enum": [
+            "single_choice_mcq",
+            "multiple_select_mcq",
+            "assertion_reason",
+            "true_false",
+            "fill_blanks",
+            "match_following",
+            "numerical",
+            "short_answer",
+            "long_answer",
+            "case_study",
+            "passage_based",
+            "diagram_based",
+            "coding",
+            "output_prediction",
+            "mathematical_proof"
+          ]
+        },
+        "subjectId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academicSessionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chapterId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chapterName": { "type": "string", "maxLength": 200 },
+        "topicIds": { "type": "array" },
+        "topicNames": { "type": "array" },
+        "unitId": { "type": "string", "maxLength": 64 },
+        "textbookId": { "type": "string", "maxLength": 64 },
+        "textbookTitle": { "type": "string", "maxLength": 200 },
+        "textbookEdition": { "type": "string", "maxLength": 80 },
+        "textbookCategory": {
+          "type": "string",
+          "enum": ["textbook_concept", "chapter_wise", "exercise", "in_text", "important_concept", "worked_example", "diagram_table", "definition_formula_reaction", "multi_concept", "competency_textbook"]
+        },
+        "textbookInspired": { "type": "boolean" },
+        "subtopic": { "type": "string", "maxLength": 200 },
+        "concept": { "type": "string", "maxLength": 240 },
+        "hint": { "type": "string", "maxLength": 1000 },
+        "materialId": { "type": "string", "maxLength": 64 },
+        "relatedQuestionIds": { "type": "array" },
+        "statementItems": { "type": "array" },
+        "matchPairs": { "type": "array" },
+        "questionText": { "type": "string", "minLength": 3, "maxLength": 8000 },
+        "questionTextFormat": { "type": "string", "enum": ["plain", "markdown_latex"] },
+        "questionImages": { "type": "array" },
+        "diagrams": { "type": "array" },
+        "tables": { "type": "array" },
+        "mathematicalExpressions": { "type": "array" },
+        "chemicalEquations": { "type": "array" },
+        "codeSnippet": { "type": "string", "maxLength": 4000 },
+        "expectedOutput": { "type": "string", "maxLength": 2000 },
+        "formulasUsed": { "type": "array" },
+        "alternativeMethods": { "type": "array" },
+        "commonMistakes": { "type": "array" },
+        "answerOptions": { "type": "array" },
+        "sourceType": {
+          "type": "string",
+          "enum": ["cbse_pyq", "cbse_sample_paper", "ncert_textbook", "ncert_exercise", "cbse_question_bank", "teacher_added", "ai_generated", "predicted_board", "verified_resource"]
+        },
+        "sourceCategory": {
+          "type": "string",
+          "enum": ["OFFICIAL_PYQ", "OFFICIAL_SAMPLE_PAPER", "NCERT_TEXTBOOK", "NCERT_EXERCISE", "CBSE_QUESTION_BANK", "AI_GENERATED", "TEACHER_ADDED"]
+        },
+        "sourceYear": { "type": "integer" },
+        "sourcePaperId": { "type": "string", "maxLength": 64 },
+        "questionNumber": { "type": "string", "maxLength": 24 },
+        "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"] },
+        "marks": { "type": "number" },
+        "estimatedTime": { "type": "integer" },
+        "cognitiveSkill": { "type": "string", "enum": ["remembering", "understanding", "applying", "analysing", "evaluating", "creating"] },
+        "competencyType": { "type": "string", "maxLength": 80 },
+        "tags": { "type": "array" },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending_review", "flagged", "rejected"] },
+        "qualityStatus": { "type": "string", "enum": ["AI_GENERATED", "AUTO_VALIDATED", "NEEDS_REVIEW", "REJECTED", "OFFICIAL_VERIFIED"] },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "verifiedAt": { "type": "string", "format": "date-time" },
+        "sourceDocument": { "type": "string", "maxLength": 300 },
+        "sourcePage": { "type": "integer" },
+        "sourceReference": { "type": "string", "maxLength": 300 },
+        "stemHash": { "type": "string", "maxLength": 64 },
+        "fingerprint": { "type": "string", "maxLength": 128 },
+        "tokenSignature": { "type": "array" },
+        "variantGroupId": { "type": "string", "maxLength": 64 },
+        "variantOfQuestionId": { "type": "string", "maxLength": 64 },
+        "aiGenerated": { "type": "boolean" },
+        "aiConfidence": { "type": "number" },
+        "publicationStatus": { "type": "string", "enum": ["published", "draft", "pending_review", "archived"] },
+        "validationReport": { "type": "object" },
+        "generationJobId": { "type": "string", "maxLength": 64 },
+        "generationBatchId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "version": { "type": "integer" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["questionId", "questionType", "subjectId", "academicSessionId", "chapterId", "questionText", "sourceType", "difficulty", "marks", "verificationStatus", "publicationStatus", "aiGenerated", "createdAt", "updatedAt", "createdBy", "isActive"]
+    },
+    "QuestionSolution": {
+      "title": "QuestionSolution",
+      "description": "Protected official answer key, marking scheme, distractor explanations, and step-by-step solution.",
+      "type": "object",
+      "properties": {
+        "questionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "correctAnswer": { "type": "string", "maxLength": 4000 },
+        "acceptedAnswers": { "type": "array" },
+        "explanation": { "type": "string", "maxLength": 8000 },
+        "whyCorrect": { "type": "string", "maxLength": 4000 },
+        "distractorExplanations": { "type": "object" },
+        "revisionNote": { "type": "string", "maxLength": 1000 },
+        "formulasOrReactions": { "type": "array" },
+        "conceptSummary": { "type": "string", "maxLength": 1000 },
+        "solutionSteps": { "type": "array" },
+        "markingScheme": { "type": "string", "maxLength": 4000 },
+        "keyPoints": { "type": "array" },
+        "answerImages": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["questionId", "correctAnswer", "explanation", "updatedAt"]
+    },
+    "QuestionSource": {
+      "title": "QuestionSource",
+      "description": "Verified educational source attribution.",
+      "type": "object",
+      "properties": {
+        "sourceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sourceType": { "type": "string", "maxLength": 64 },
+        "sourceName": { "type": "string", "maxLength": 200 },
+        "sourceYear": { "type": "integer" },
+        "sourceUrl": { "type": "string", "maxLength": 500 },
+        "documentId": { "type": "string", "maxLength": 64 },
+        "publicationDate": { "type": "string", "maxLength": 40 },
+        "officialStatus": { "type": "string", "enum": ["official", "community", "ai_assisted"] },
+        "copyrightInformation": { "type": "string", "maxLength": 400 },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending_review"] }
+      },
+      "required": ["sourceId", "sourceType", "sourceName", "officialStatus", "verificationStatus"]
+    },
+    "QuestionCollection": {
+      "title": "QuestionCollection",
+      "description": "Curated question sets managed by administrators.",
+      "type": "object",
+      "properties": {
+        "collectionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "collectionType": { "type": "string", "enum": ["important", "chapter_wise", "revision", "competency", "predicted", "custom_exam", "textbook_practice"] },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "academicSessionId": { "type": "string", "maxLength": 64 },
+        "questionIds": { "type": "array" },
+        "isPublished": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["collectionId", "title", "collectionType", "subjectId", "academicSessionId", "questionIds", "isPublished", "createdAt"]
+    },
+    "QuestionReport": {
+      "title": "QuestionReport",
+      "description": "Student or admin quality issue report for a question.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "questionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportedBy": { "type": "string", "maxLength": 128 },
+        "issueType": { "type": "string", "enum": ["incorrect_answer", "incorrect_explanation", "duplicate", "wrong_syllabus", "missing_diagram", "source_attribution"] },
+        "description": { "type": "string", "minLength": 5, "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["open", "reviewing", "resolved", "dismissed"] },
+        "resolutionNotes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reportId", "questionId", "reportedBy", "issueType", "description", "status", "createdAt", "updatedAt"]
+    },
+    "Resource": {
+      "title": "Resource",
+      "description": "Study material, NCERT PDF, syllabus circular, or reference file.",
+      "type": "object",
+      "properties": {
+        "resourceId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "resourceType": { "type": "string", "enum": ["pdf", "image", "document", "syllabus", "marking_scheme", "ncert_reference"] },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "chapterId": { "type": "string", "maxLength": 64 },
+        "academicSessionId": { "type": "string", "maxLength": 64 },
+        "storagePath": { "type": "string", "maxLength": 500 },
+        "sourceUrl": { "type": "string", "maxLength": 500 },
+        "uploadedBy": { "type": "string", "maxLength": 128 },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending_review"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["resourceId", "title", "resourceType", "subjectId", "academicSessionId", "uploadedBy", "verificationStatus", "createdAt"]
+    },
+    "Paper": {
+      "title": "Paper",
+      "description": "Official CBSE Sample Paper, PYQ Paper, or Full Board Mock Examination.",
+      "type": "object",
+      "properties": {
+        "paperId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "subjectId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academicSessionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "paperType": { "type": "string", "enum": ["cbse_pyq", "cbse_sample_paper", "predicted_mock", "practice_paper"] },
+        "examinationYear": { "type": "integer" },
+        "totalMarks": { "type": "integer" },
+        "duration": { "type": "integer" },
+        "questionIds": { "type": "array" },
+        "sections": { "type": "array" },
+        "instructions": { "type": "string", "maxLength": 4000 },
+        "markingSchemeResourceId": { "type": "string", "maxLength": 64 },
+        "sourceId": { "type": "string", "maxLength": 64 },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending_review", "draft"] },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["paperId", "title", "subjectId", "academicSessionId", "paperType", "totalMarks", "duration", "questionIds", "verificationStatus", "isPublished", "createdAt"]
+    },
+    "PaperSection": {
+      "title": "PaperSection",
+      "description": "Reusable section definition for an examination paper.",
+      "type": "object",
+      "properties": {
+        "sectionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "paperId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sectionName": { "type": "string", "maxLength": 120 },
+        "instructions": { "type": "string", "maxLength": 1500 },
+        "questionIds": { "type": "array" },
+        "questionCount": { "type": "integer" },
+        "marksPerQuestion": { "type": "number" },
+        "displayOrder": { "type": "integer" }
+      },
+      "required": ["sectionId", "paperId", "sectionName", "questionIds", "questionCount", "marksPerQuestion", "displayOrder"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated user account and study preferences (PII isolated to owner/admin).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "profileImage": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["student", "administrator"] },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended", "pending"] },
+        "selectedAcademicSession": { "type": "string", "maxLength": 64 },
+        "selectedSubjectIds": { "type": "array" },
+        "schoolName": { "type": "string", "maxLength": 200 },
+        "examDate": { "type": "string", "maxLength": 32 },
+        "dailyStudyGoal": { "type": "integer" },
+        "preferredStudyTime": { "type": "string", "enum": ["morning", "afternoon", "evening", "night", "flexible"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "lastLoginAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "email", "role", "accountStatus", "selectedAcademicSession", "selectedSubjectIds", "dailyStudyGoal", "createdAt", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Trusted administrator access record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "grantedBy", "createdAt"]
+    },
+    "UnlockedQuestion": {
+      "title": "UnlockedQuestion",
+      "description": "Proof that a student submitted or answered a question before unlocking its solution.",
+      "type": "object",
+      "properties": {
+        "questionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "attemptId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unlockedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["questionId", "attemptId", "unlockedAt"]
+    },
+    "StudentProfile": {
+      "title": "StudentProfile",
+      "description": "Student onboarding, goals, and study profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academicSessionId": { "type": "string", "maxLength": 64 },
+        "subjectIds": { "type": "array" },
+        "examinationGoals": { "type": "object" },
+        "studyPreferences": { "type": "object" },
+        "completedOnboarding": { "type": "boolean" },
+        "streakDays": { "type": "integer" },
+        "lastStudyDate": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "academicSessionId", "subjectIds", "completedOnboarding", "createdAt", "updatedAt"]
+    },
+    "StudentSubjectProgress": {
+      "title": "StudentSubjectProgress",
+      "description": "Aggregated student progress per subject.",
+      "type": "object",
+      "properties": {
+        "progressId": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academicSessionId": { "type": "string", "maxLength": 64 },
+        "totalQuizzes": { "type": "integer" },
+        "totalQuestionsAttempted": { "type": "integer" },
+        "correctAnswers": { "type": "integer" },
+        "incorrectAnswers": { "type": "integer" },
+        "accuracy": { "type": "number" },
+        "averageScore": { "type": "number" },
+        "completedChapters": { "type": "integer" },
+        "weakTopics": { "type": "array" },
+        "lastPractisedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["progressId", "userId", "subjectId", "academicSessionId", "totalQuizzes", "totalQuestionsAttempted", "correctAnswers", "incorrectAnswers", "accuracy"]
+    },
+    "ChapterProgress": {
+      "title": "ChapterProgress",
+      "description": "Student mastery and completion tracking per chapter.",
+      "type": "object",
+      "properties": {
+        "progressId": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chapterId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "completionPercentage": { "type": "number" },
+        "masteryScore": { "type": "number" },
+        "questionsAttempted": { "type": "integer" },
+        "accuracy": { "type": "number" },
+        "revisionCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["not_started", "in_progress", "needs_revision", "mastered"] },
+        "lastPractisedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["progressId", "userId", "subjectId", "chapterId", "completionPercentage", "masteryScore", "questionsAttempted", "accuracy", "status"]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "Saved difficult or important question with student notes.",
+      "type": "object",
+      "properties": {
+        "bookmarkId": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "questionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "chapterId": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookmarkId", "userId", "questionId", "subjectId", "chapterId", "createdAt"]
+    },
+    "MistakeEntry": {
+      "title": "MistakeEntry",
+      "description": "Mistake notebook entry for spaced repetition review.",
+      "type": "object",
+      "properties": {
+        "mistakeId": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "questionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "chapterId": { "type": "string", "maxLength": 64 },
+        "selectedAnswer": { "type": "string", "maxLength": 2000 },
+        "correctAnswer": { "type": "string", "maxLength": 2000 },
+        "mistakeCategory": { "type": "string", "enum": ["conceptual_gap", "calculation_error", "misread_question", "formula_forgot", "time_pressure"] },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "revisionStatus": { "type": "string", "enum": ["pending", "reviewed", "resolved"] },
+        "nextRevisionDate": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mistakeId", "userId", "questionId", "subjectId", "chapterId", "mistakeCategory", "revisionStatus", "createdAt", "updatedAt"]
+    },
+    "Flashcard": {
+      "title": "Flashcard",
+      "description": "Concept, formula, or definition flashcard.",
+      "type": "object",
+      "properties": {
+        "flashcardId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "chapterId": { "type": "string", "maxLength": 64 },
+        "topicId": { "type": "string", "maxLength": 64 },
+        "front": { "type": "string", "minLength": 2, "maxLength": 1500 },
+        "back": { "type": "string", "minLength": 2, "maxLength": 2000 },
+        "explanation": { "type": "string", "maxLength": 2000 },
+        "sourceType": { "type": "string", "enum": ["curated", "ncert", "ai_generated"] },
+        "difficulty": { "type": "string", "enum": ["easy", "medium", "hard"] },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending_review"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["flashcardId", "subjectId", "chapterId", "front", "back", "sourceType", "difficulty", "verificationStatus", "createdAt"]
+    },
+    "StudentFlashcardProgress": {
+      "title": "StudentFlashcardProgress",
+      "description": "Spaced repetition scheduling state per student and flashcard.",
+      "type": "object",
+      "properties": {
+        "progressId": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "flashcardId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "confidenceLevel": { "type": "integer" },
+        "nextReviewDate": { "type": "string", "maxLength": 32 },
+        "repetitionCount": { "type": "integer" },
+        "lastReviewedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["progressId", "userId", "flashcardId", "confidenceLevel", "nextReviewDate", "repetitionCount", "lastReviewedAt"]
+    },
+    "QuizTemplate": {
+      "title": "QuizTemplate",
+      "description": "Reusable quiz or board paper preset configuration.",
+      "type": "object",
+      "properties": {
+        "templateId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "templateName": { "type": "string", "maxLength": 160 },
+        "quizType": { "type": "string", "enum": ["quick_quiz", "topic_practice", "chapter_practice", "chapter_quiz", "full_chapter_test", "unit_test", "subject_test", "long_quiz", "important_questions", "pyq_mode", "ncert_mode", "sample_paper_mode", "full_board_mock", "mixed_revision_quiz", "predicted_mode"] },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "academicSessionId": { "type": "string", "maxLength": 64 },
+        "chapterIds": { "type": "array" },
+        "questionTypes": { "type": "array" },
+        "questionSources": { "type": "array" },
+        "difficultyDistribution": { "type": "object" },
+        "defaultQuestionCount": { "type": "integer" },
+        "defaultDuration": { "type": "integer" },
+        "markingConfiguration": { "type": "object" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["templateId", "templateName", "quizType", "subjectId", "academicSessionId", "defaultQuestionCount", "defaultDuration", "isActive"]
+    },
+    "Quiz": {
+      "title": "Quiz",
+      "description": "Generated quiz specification for a student.",
+      "type": "object",
+      "properties": {
+        "quizId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "quizType": { "type": "string", "enum": ["quick_quiz", "topic_practice", "chapter_practice", "chapter_quiz", "full_chapter_test", "unit_test", "subject_test", "long_quiz", "important_questions", "pyq_mode", "ncert_mode", "sample_paper_mode", "full_board_mock", "mixed_revision_quiz", "predicted_mode"] },
+        "feedbackMode": { "type": "string", "enum": ["immediate", "end_of_quiz"] },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "academicSessionId": { "type": "string", "maxLength": 64 },
+        "unitId": { "type": "string", "maxLength": 64 },
+        "textbookId": { "type": "string", "maxLength": 64 },
+        "textbookCategory": { "type": "string", "maxLength": 64 },
+        "paperId": { "type": "string", "maxLength": 64 },
+        "sealedSolutionsToken": { "type": "string", "maxLength": 120000 },
+        "chapterIds": { "type": "array" },
+        "topicIds": { "type": "array" },
+        "questionIds": { "type": "array" },
+        "customQuestions": { "type": "array" },
+        "questionCount": { "type": "integer" },
+        "duration": { "type": "integer" },
+        "totalMarks": { "type": "number" },
+        "markingConfiguration": { "type": "object" },
+        "randomisationSettings": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["ready", "active", "completed", "expired"] }
+      },
+      "required": ["quizId", "userId", "title", "quizType", "subjectId", "questionIds", "questionCount", "duration", "totalMarks", "createdAt", "status"]
+    },
+    "QuizAttempt": {
+      "title": "QuizAttempt",
+      "description": "Active or submitted quiz attempt with server-enforced deadline and terminal lock.",
+      "type": "object",
+      "properties": {
+        "attemptId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quizId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quizType": { "type": "string", "enum": ["quick_quiz", "topic_practice", "chapter_practice", "chapter_quiz", "full_chapter_test", "unit_test", "subject_test", "long_quiz", "important_questions", "pyq_mode", "ncert_mode", "sample_paper_mode", "full_board_mock", "mixed_revision_quiz", "predicted_mode"] },
+        "feedbackMode": { "type": "string", "enum": ["immediate", "end_of_quiz"] },
+        "questionIds": { "type": "array" },
+        "answeredQuestionIds": { "type": "array" },
+        "startTime": { "type": "string", "format": "date-time" },
+        "endTime": { "type": "string", "format": "date-time" },
+        "serverDeadline": { "type": "string", "format": "date-time" },
+        "questionStatus": { "type": "object" },
+        "markedForReview": { "type": "array" },
+        "score": { "type": "number" },
+        "maximumScore": { "type": "number" },
+        "accuracy": { "type": "number" },
+        "timeSpent": { "type": "integer" },
+        "suspiciousActivitySummary": { "type": "object" },
+        "submissionStatus": { "type": "string", "enum": ["in_progress", "submitted", "auto_submitted"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["attemptId", "quizId", "userId", "quizType", "questionIds", "startTime", "serverDeadline", "submissionStatus", "createdAt", "updatedAt"]
+    },
+    "QuizAttemptAnswer": {
+      "title": "QuizAttemptAnswer",
+      "description": "Scalable subcollection document holding a student's response to one question.",
+      "type": "object",
+      "properties": {
+        "questionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "selectedAnswer": { "type": "string", "maxLength": 6000 },
+        "selectedOptions": { "type": "array" },
+        "markedForReview": { "type": "boolean" },
+        "timeSpentSeconds": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["questionId", "userId", "updatedAt"]
+    },
+    "QuizResult": {
+      "title": "QuizResult",
+      "description": "Computed analytical breakdown of a submitted quiz attempt.",
+      "type": "object",
+      "properties": {
+        "resultId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "attemptId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "chapterBreakdown": { "type": "array" },
+        "topicBreakdown": { "type": "array" },
+        "correctCount": { "type": "integer" },
+        "incorrectCount": { "type": "integer" },
+        "skippedCount": { "type": "integer" },
+        "score": { "type": "number" },
+        "maximumScore": { "type": "number" },
+        "percentage": { "type": "number" },
+        "timeSpent": { "type": "integer" },
+        "improvementSuggestions": { "type": "array" },
+        "completedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["resultId", "attemptId", "userId", "subjectId", "correctCount", "incorrectCount", "skippedCount", "score", "maximumScore", "percentage", "timeSpent", "completedAt"]
+    },
+    "ExaminationSession": {
+      "title": "ExaminationSession",
+      "description": "Timed examination proctoring and deadline session.",
+      "type": "object",
+      "properties": {
+        "examinationId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "paperId": { "type": "string", "maxLength": 64 },
+        "attemptId": { "type": "string", "maxLength": 64 },
+        "startTime": { "type": "string", "format": "date-time" },
+        "serverDeadline": { "type": "string", "format": "date-time" },
+        "endTime": { "type": "string", "format": "date-time" },
+        "examinationStatus": { "type": "string", "enum": ["active", "completed", "terminated"] },
+        "violationCount": { "type": "integer" },
+        "submissionStatus": { "type": "string", "enum": ["in_progress", "submitted", "auto_submitted"] }
+      },
+      "required": ["examinationId", "userId", "attemptId", "startTime", "serverDeadline", "examinationStatus", "violationCount", "submissionStatus"]
+    },
+    "ExaminationActivity": {
+      "title": "ExaminationActivity",
+      "description": "Browser-level anti-cheat event log.",
+      "type": "object",
+      "properties": {
+        "activityId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "examinationId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "activityType": { "type": "string", "enum": ["tab_switch", "focus_loss", "fullscreen_exit", "copy_attempt", "paste_attempt", "shortcut_attempt", "exam_started", "exam_submitted"] },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "metadata": { "type": "object" },
+        "severity": { "type": "string", "enum": ["info", "warning", "high"] }
+      },
+      "required": ["activityId", "examinationId", "userId", "activityType", "timestamp", "severity"]
+    },
+    "AnswerEvaluation": {
+      "title": "AnswerEvaluation",
+      "description": "AI estimated feedback and rubric scoring for subjective/descriptive responses.",
+      "type": "object",
+      "properties": {
+        "evaluationId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "attemptId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "questionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "submittedAnswer": { "type": "string", "maxLength": 6000 },
+        "awardedMarks": { "type": "number" },
+        "maximumMarks": { "type": "number" },
+        "feedback": { "type": "string", "maxLength": 3000 },
+        "missingPoints": { "type": "array" },
+        "suggestedAnswer": { "type": "string", "maxLength": 4000 },
+        "evaluationStatus": { "type": "string", "enum": ["ai_estimated", "admin_verified", "pending"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["evaluationId", "userId", "attemptId", "questionId", "submittedAnswer", "awardedMarks", "maximumMarks", "feedback", "evaluationStatus", "createdAt"]
+    },
+    "StudyPlan": {
+      "title": "StudyPlan",
+      "description": "Personalized CBSE board preparation revision schedule.",
+      "type": "object",
+      "properties": {
+        "planId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academicSessionId": { "type": "string", "maxLength": 64 },
+        "examinationDate": { "type": "string", "maxLength": 32 },
+        "dailyStudyTarget": { "type": "integer" },
+        "selectedSubjects": { "type": "array" },
+        "generatedSchedule": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["planId", "userId", "academicSessionId", "examinationDate", "dailyStudyTarget", "selectedSubjects", "status", "createdAt", "updatedAt"]
+    },
+    "StudyTask": {
+      "title": "StudyTask",
+      "description": "Individual revision or mock exam task inside a study plan.",
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "chapterId": { "type": "string", "maxLength": 64 },
+        "taskType": { "type": "string", "enum": ["concept_study", "ncert_practice", "pyq_drill", "revision", "mock_exam"] },
+        "taskName": { "type": "string", "maxLength": 200 },
+        "scheduledDate": { "type": "string", "maxLength": 32 },
+        "estimatedDuration": { "type": "integer" },
+        "completionStatus": { "type": "string", "enum": ["pending", "in_progress", "completed", "skipped"] },
+        "completedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["taskId", "userId", "planId", "subjectId", "taskType", "taskName", "scheduledDate", "estimatedDuration", "completionStatus"]
+    },
+    "StudySession": {
+      "title": "StudySession",
+      "description": "Logged student study session duration and activity.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "chapterId": { "type": "string", "maxLength": 64 },
+        "activityType": { "type": "string", "maxLength": 64 },
+        "durationMinutes": { "type": "integer" },
+        "recordedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "userId", "subjectId", "activityType", "durationMinutes", "recordedAt"]
+    },
+    "Achievement": {
+      "title": "Achievement",
+      "description": "Milestone achievement definitions.",
+      "type": "object",
+      "properties": {
+        "achievementId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "criteriaType": { "type": "string", "maxLength": 64 },
+        "targetValue": { "type": "integer" }
+      },
+      "required": ["achievementId", "title", "description", "criteriaType", "targetValue"]
+    },
+    "StudentAchievement": {
+      "title": "StudentAchievement",
+      "description": "Unlocked achievement progress per student.",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "achievementId": { "type": "string", "maxLength": 64 },
+        "progressValue": { "type": "integer" },
+        "unlocked": { "type": "boolean" },
+        "unlockedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "userId", "achievementId", "progressValue", "unlocked"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app revision reminder or system announcement for a student.",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 600 },
+        "notificationType": { "type": "string", "enum": ["revision_reminder", "exam_alert", "system", "feedback"] },
+        "readStatus": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notificationId", "userId", "title", "message", "notificationType", "readStatus", "createdAt"]
+    },
+    "AdminLog": {
+      "title": "AdminLog",
+      "description": "Audit log of administrative actions.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUserId": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "action": { "type": "string", "maxLength": 120 },
+        "targetCollection": { "type": "string", "maxLength": 64 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "actorUserId", "action", "targetCollection", "targetId", "createdAt"]
+    },
+    "ImportJob": {
+      "title": "ImportJob",
+      "description": "PDF, CSV, or JSON question/resource import job.",
+      "type": "object",
+      "properties": {
+        "importId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploadedBy": { "type": "string", "maxLength": 128 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "fileFormat": { "type": "string", "enum": ["pdf", "csv", "json"] },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "academicSessionId": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["processing", "review_required", "completed", "failed"] },
+        "extractedCount": { "type": "integer" },
+        "publishedCount": { "type": "integer" },
+        "flaggedCount": { "type": "integer" },
+        "errorMessage": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["importId", "uploadedBy", "fileName", "fileFormat", "status", "createdAt"]
+    },
+    "AiGenerationJob": {
+      "title": "AiGenerationJob",
+      "description": "Resumable audit and checkpoint record for Gemini question generation jobs.",
+      "type": "object",
+      "properties": {
+        "jobId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "generationType": { "type": "string", "enum": ["questions", "flashcards", "predicted_paper", "evaluation", "study_plan"] },
+        "subjectId": { "type": "string", "maxLength": 64 },
+        "academicSessionId": { "type": "string", "maxLength": 64 },
+        "targetSubjectIds": { "type": "array" },
+        "chapterIds": { "type": "array" },
+        "completedChapterIds": { "type": "array" },
+        "currentSubjectId": { "type": "string", "maxLength": 64 },
+        "currentChapterId": { "type": "string", "maxLength": 64 },
+        "requestedQuestionCount": { "type": "integer" },
+        "completedBatches": { "type": "integer" },
+        "totalPlannedBatches": { "type": "integer" },
+        "generatedCount": { "type": "integer" },
+        "savedCount": { "type": "integer" },
+        "duplicateBlockedCount": { "type": "integer" },
+        "rejectedCount": { "type": "integer" },
+        "needsReviewCount": { "type": "integer" },
+        "autoValidatedCount": { "type": "integer" },
+        "model": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["pending", "running", "paused", "completed", "failed", "cancelled"] },
+        "outputReferences": { "type": "array" },
+        "validationStatus": { "type": "string", "enum": ["validated", "pending_review", "rejected"] },
+        "lastError": { "type": "string", "maxLength": 1000 },
+        "checkpoint": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["jobId", "userId", "generationType", "subjectId", "model", "status", "validationStatus", "createdAt"]
+    },
+    "QuestionFingerprint": {
+      "title": "QuestionFingerprint",
+      "description": "Deduplication and variant signature index entry for scalable duplicate prevention.",
+      "type": "object",
+      "properties": {
+        "fingerprintId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chapterId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "questionId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "stemHash": { "type": "string", "maxLength": 64 },
+        "normalizedTokens": { "type": "array" },
+        "answerHash": { "type": "string", "maxLength": 64 },
+        "variantGroupId": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fingerprintId", "subjectId", "chapterId", "questionId", "stemHash", "normalizedTokens", "createdAt"]
+    },
+    "QuestionBankStat": {
+      "title": "QuestionBankStat",
+      "description": "Pre-aggregated question bank counts per subject or chapter for 100k+ scale UI.",
+      "type": "object",
+      "properties": {
+        "statId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scope": { "type": "string", "enum": ["subject", "chapter"] },
+        "subjectId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chapterId": { "type": "string", "maxLength": 64 },
+        "academicSessionId": { "type": "string", "maxLength": 64 },
+        "targetQuota": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "publishedCount": { "type": "integer" },
+        "autoValidatedCount": { "type": "integer" },
+        "officialVerifiedCount": { "type": "integer" },
+        "needsReviewCount": { "type": "integer" },
+        "rejectedCount": { "type": "integer" },
+        "aiGeneratedCount": { "type": "integer" },
+        "duplicateBlockedCount": { "type": "integer" },
+        "bySource": { "type": "object" },
+        "byType": { "type": "object" },
+        "byDifficulty": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["statId", "scope", "subjectId", "academicSessionId", "targetQuota", "totalQuestions", "updatedAt"]
+    },
+    "GenerationBatch": {
+      "title": "GenerationBatch",
+      "description": "Checkpointed batch execution unit inside a bulk AI generation job.",
+      "type": "object",
+      "properties": {
+        "batchId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subjectId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chapterId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "batchIndex": { "type": "integer" },
+        "questionType": { "type": "string", "maxLength": 64 },
+        "difficulty": { "type": "string", "maxLength": 32 },
+        "requestedCount": { "type": "integer" },
+        "generatedCount": { "type": "integer" },
+        "savedCount": { "type": "integer" },
+        "duplicateBlockedCount": { "type": "integer" },
+        "rejectedCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["pending", "running", "completed", "failed"] },
+        "errorMessage": { "type": "string", "maxLength": 1000 },
+        "questionIds": { "type": "array" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["batchId", "jobId", "subjectId", "chapterId", "batchIndex", "requestedCount", "savedCount", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SystemReport": {
+      "title": "SystemReport",
+      "description": "Operational health and validation reports.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportType": { "type": "string", "maxLength": 64 },
+        "severity": { "type": "string", "enum": ["info", "warning", "error"] },
+        "message": { "type": "string", "maxLength": 2000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reportId", "reportType", "severity", "message", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Platform configuration documents."
+    },
+    "/academicSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/AcademicSession" },
+      "description": "Academic sessions (e.g. 2026-27)."
+    },
+    "/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/Subject" },
+      "description": "Class 12 subjects per academic session."
+    },
+    "/units/{unitId}": {
+      "schema": { "$ref": "#/entities/Unit" },
+      "description": "Curriculum units per subject."
+    },
+    "/textbooks/{textbookId}": {
+      "schema": { "$ref": "#/entities/Textbook" },
+      "description": "Prescribed NCERT and SCERT textbooks per subject."
+    },
+    "/sharedMaterials/{materialId}": {
+      "schema": { "$ref": "#/entities/SharedMaterial" },
+      "description": "Shared passages, extracts, case-study vignettes, and tables linked via materialId."
+    },
+    "/aiTextbookQuestions/{questionId}": {
+      "schema": { "$ref": "#/entities/Question" },
+      "description": "Isolated AI textbook-inspired practice questions (never tagged verbatim NCERT)."
+    },
+    "/chapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/Chapter" },
+      "description": "Chapters within subjects."
+    },
+    "/topics/{topicId}": {
+      "schema": { "$ref": "#/entities/Topic" },
+      "description": "Topics within chapters."
+    },
+    "/syllabusVersions/{versionId}": {
+      "schema": { "$ref": "#/entities/SyllabusVersion" },
+      "description": "Syllabus version documents."
+    },
+    "/syllabusPortions/{portionId}": {
+      "schema": { "$ref": "#/entities/SyllabusPortion" },
+      "description": "Included/deleted syllabus portion mappings."
+    },
+    "/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/Question" },
+      "description": "Public question bank stems without answer keys."
+    },
+    "/questionSolutions/{questionId}": {
+      "schema": { "$ref": "#/entities/QuestionSolution" },
+      "description": "Protected official answer keys and solutions."
+    },
+    "/questionSources/{sourceId}": {
+      "schema": { "$ref": "#/entities/QuestionSource" },
+      "description": "Source attributions for questions."
+    },
+    "/questionCollections/{collectionId}": {
+      "schema": { "$ref": "#/entities/QuestionCollection" },
+      "description": "Admin curated question sets."
+    },
+    "/questionReports/{reportId}": {
+      "schema": { "$ref": "#/entities/QuestionReport" },
+      "description": "User-submitted question accuracy reports."
+    },
+    "/resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/Resource" },
+      "description": "Study PDFs and reference materials."
+    },
+    "/papers/{paperId}": {
+      "schema": { "$ref": "#/entities/Paper" },
+      "description": "CBSE sample papers, PYQ papers, and mock exams."
+    },
+    "/paperSections/{sectionId}": {
+      "schema": { "$ref": "#/entities/PaperSection" },
+      "description": "Paper section structures."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private user account records."
+    },
+    "/users/{userId}/unlockedQuestions/{questionId}": {
+      "schema": { "$ref": "#/entities/UnlockedQuestion" },
+      "description": "Verified unlocked questions after attempt submission."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Trusted administrator membership."
+    },
+    "/studentProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/StudentProfile" },
+      "description": "Student onboarding and goal state."
+    },
+    "/studentSubjectProgress/{progressId}": {
+      "schema": { "$ref": "#/entities/StudentSubjectProgress" },
+      "description": "Per-subject progress analytics."
+    },
+    "/chapterProgress/{progressId}": {
+      "schema": { "$ref": "#/entities/ChapterProgress" },
+      "description": "Per-chapter mastery metrics."
+    },
+    "/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/Bookmark" },
+      "description": "Saved student bookmarks."
+    },
+    "/mistakeNotebook/{mistakeId}": {
+      "schema": { "$ref": "#/entities/MistakeEntry" },
+      "description": "Student mistake notebook."
+    },
+    "/flashcards/{flashcardId}": {
+      "schema": { "$ref": "#/entities/Flashcard" },
+      "description": "Study flashcards."
+    },
+    "/studentFlashcardProgress/{progressId}": {
+      "schema": { "$ref": "#/entities/StudentFlashcardProgress" },
+      "description": "Spaced repetition state for flashcards."
+    },
+    "/quizTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/QuizTemplate" },
+      "description": "Quiz and mock exam presets."
+    },
+    "/quizzes/{quizId}": {
+      "schema": { "$ref": "#/entities/Quiz" },
+      "description": "Generated quiz instances."
+    },
+    "/quizAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/QuizAttempt" },
+      "description": "Timed quiz attempts with server deadlines."
+    },
+    "/quizAttempts/{attemptId}/answers/{questionId}": {
+      "schema": { "$ref": "#/entities/QuizAttemptAnswer" },
+      "description": "Scalable per-question student answers."
+    },
+    "/quizResults/{resultId}": {
+      "schema": { "$ref": "#/entities/QuizResult" },
+      "description": "Computed quiz analytical results."
+    },
+    "/examinationSessions/{examinationId}": {
+      "schema": { "$ref": "#/entities/ExaminationSession" },
+      "description": "Proctoring session state."
+    },
+    "/examinationActivity/{activityId}": {
+      "schema": { "$ref": "#/entities/ExaminationActivity" },
+      "description": "Anti-cheat browser event telemetry."
+    },
+    "/answerEvaluations/{evaluationId}": {
+      "schema": { "$ref": "#/entities/AnswerEvaluation" },
+      "description": "AI subjective answer evaluations."
+    },
+    "/studyPlans/{planId}": {
+      "schema": { "$ref": "#/entities/StudyPlan" },
+      "description": "Personalized board revision plans."
+    },
+    "/studyTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/StudyTask" },
+      "description": "Actionable study planner tasks."
+    },
+    "/studySessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/StudySession" },
+      "description": "Logged study sessions."
+    },
+    "/achievements/{achievementId}": {
+      "schema": { "$ref": "#/entities/Achievement" },
+      "description": "Achievement definitions."
+    },
+    "/studentAchievements/{recordId}": {
+      "schema": { "$ref": "#/entities/StudentAchievement" },
+      "description": "Student achievement unlocks."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Student notifications."
+    },
+    "/adminLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminLog" },
+      "description": "Administrative audit log."
+    },
+    "/imports/{importId}": {
+      "schema": { "$ref": "#/entities/ImportJob" },
+      "description": "Question/document import jobs."
+    },
+    "/aiGenerationJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/AiGenerationJob" },
+      "description": "AI generation tracking and checkpoints."
+    },
+    "/questionFingerprints/{fingerprintId}": {
+      "schema": { "$ref": "#/entities/QuestionFingerprint" },
+      "description": "Question duplicate-detection fingerprints."
+    },
+    "/questionBankStats/{statId}": {
+      "schema": { "$ref": "#/entities/QuestionBankStat" },
+      "description": "Pre-aggregated question bank counts per subject and chapter."
+    },
+    "/generationBatches/{batchId}": {
+      "schema": { "$ref": "#/entities/GenerationBatch" },
+      "description": "Checkpointed generation batch logs."
+    },
+    "/systemReports/{reportId}": {
+      "schema": { "$ref": "#/entities/SystemReport" },
+      "description": "Platform health and data validation reports."
+    }
+  }
+}

@@ -24,6 +24,8 @@ export interface VerifiedMcqItem {
   answerOptions: AnswerOption[];
   sourceType: SourceType;
   sourceCategory: SourceCategory;
+  sourceReference?: string;
+  sourceYear?: number;
   difficulty: Difficulty;
   marks: number;
   cognitiveSkill: CognitiveSkill;

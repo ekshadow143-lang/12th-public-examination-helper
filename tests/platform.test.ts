@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { SEED_CHAPTERS, SEED_QUESTIONS, SEED_SUBJECTS } from '../src/lib/seedData.ts';
+import {
+  isLegacyBankQuestion,
+  isOfficialVerifiedQuestion,
+  OFFICIAL_VERIFIED_COUNT,
+  SEED_CHAPTERS,
+  SEED_QUESTIONS,
+  SEED_SUBJECTS,
+} from '../src/lib/seedData.ts';
+import { OFFICIAL_VERIFIED_BANK } from '../src/lib/questionBanks/official/index.ts';
 import {
   issueAdminSessionToken,
   verifyAdminPassword,
@@ -20,6 +28,7 @@ import {
   disableOfflineMode,
   enableOfflineMode,
   isCloudUnavailableError,
+  isLegacyQuestionsHidden,
   isOfflineMode,
   offlineAutosaveAttemptAnswer,
   offlineCreateQuizAndAttempt,
@@ -33,8 +42,10 @@ import {
   offlineGetStudentDashboardData,
   offlineGetSubjects,
   offlineQueryQuestions,
+  offlineSetQuestionHidden,
   offlineSubmitQuizAttemptAndRecordAnalytics,
   offlineToggleBookmark,
+  setLegacyQuestionsHidden,
 } from '../src/lib/offlineStore.ts';
 
 let passed = 0;
@@ -88,8 +99,16 @@ test('Seed question bank contains 7,000+ unique verified Book-Inside, Book-Back 
     SEED_QUESTIONS.length >= 7000,
     `Expected 7,000+ unique curated questions, got ${SEED_QUESTIONS.length}`
   );
-  const fabricatedPyq = SEED_QUESTIONS.filter((q) => q.sourceType === 'cbse_pyq');
-  assert.equal(fabricatedPyq.length, 0, 'Starter seed must never invent official PYQ claims');
+  const unverifiedPyq = SEED_QUESTIONS.filter(
+    (q) =>
+      q.sourceType === 'cbse_pyq' &&
+      (!isOfficialVerifiedQuestion(q) || !q.sourceReference || typeof q.sourceYear !== 'number')
+  );
+  assert.equal(
+    unverifiedPyq.length,
+    0,
+    'Every CBSE PYQ entry must belong to OFFICIAL_VERIFIED_BANK with an explicit sourceReference and sourceYear'
+  );
 
   const validSubjectIds = new Set(SEED_SUBJECTS.map((s) => s.subjectId));
   const validChapterIds = new Set(SEED_CHAPTERS.map((c) => c.chapterId));
@@ -292,7 +311,90 @@ test('Admin panel password uses salted scrypt hashing and uid-bound HMAC vault s
   assert.equal(verifyAdminSessionToken(`${issued.token}tamper`, 'uid_admin_1', secret).valid, false);
 });
 
-test('Offline Fail-Safe Engine serves all 6 subjects, 55 chapters, 7,108 MCQs, solutions, and full non-AI study workflow', () => {
+test('Official Verified NCERT, Exemplar & CBSE PYQ bank covers all 6 subjects and all 55 chapters (>=10 real verified MCQs per lesson) with citations and zero placeholder options', () => {
+  assert.ok(
+    OFFICIAL_VERIFIED_BANK.length >= 560,
+    `Expected >= 560 source-verified official questions, got ${OFFICIAL_VERIFIED_BANK.length}`
+  );
+  assert.equal(OFFICIAL_VERIFIED_COUNT, OFFICIAL_VERIFIED_BANK.length);
+
+  const coveredSubjects = new Set<string>();
+  const chapterCounts = new Map<string, number>();
+  const officialIds = new Set<string>();
+  const officialStemHashes = new Set<string>();
+  const answerDistribution: Record<string, number> = { A: 0, B: 0, C: 0, D: 0 };
+  const forbiddenPatterns = [
+    /unrelated literary choice/i,
+    /தொடர்பில்லாத விடை/,
+    /none of the above/i,
+    /placeholder/i,
+  ];
+
+  for (const q of OFFICIAL_VERIFIED_BANK) {
+    assert.ok(!officialIds.has(q.questionId), `Duplicate official questionId: ${q.questionId}`);
+    officialIds.add(q.questionId);
+
+    const stemHash = computeFastHash(normalizeStemText(q.questionText));
+    assert.ok(
+      !officialStemHashes.has(stemHash),
+      `Duplicate official normalized stem on ${q.questionId}: ${q.questionText}`
+    );
+    officialStemHashes.add(stemHash);
+
+    coveredSubjects.add(q.subjectId);
+    chapterCounts.set(q.chapterId, (chapterCounts.get(q.chapterId) || 0) + 1);
+    assert.ok(
+      q.sourceReference && q.sourceReference.trim().length >= 10,
+      `Official question ${q.questionId} must include a verified sourceReference`
+    );
+    if (q.sourceType === 'cbse_pyq') {
+      assert.equal(
+        typeof q.sourceYear,
+        'number',
+        `Official CBSE PYQ ${q.questionId} must include a numeric sourceYear`
+      );
+    }
+    assert.equal(q.answerOptions.length, 4, `Official question ${q.questionId} must have 4 options`);
+    const texts = new Set(q.answerOptions.map((o) => o.text.trim().toLowerCase()));
+    assert.equal(texts.size, 4, `Official question ${q.questionId} has duplicate options`);
+    assert.ok(
+      ['A', 'B', 'C', 'D'].includes(q.correctAnswer),
+      `Official question ${q.questionId} has invalid correctAnswer ${q.correctAnswer}`
+    );
+    answerDistribution[q.correctAnswer] = (answerDistribution[q.correctAnswer] || 0) + 1;
+    for (const opt of q.answerOptions) {
+      for (const rx of forbiddenPatterns) {
+        assert.doesNotMatch(
+          opt.text,
+          rx,
+          `Official question ${q.questionId} contains disallowed option text: ${opt.text}`
+        );
+      }
+    }
+  }
+
+  assert.equal(coveredSubjects.size, 6, 'Official verified bank must cover all 6 subjects');
+  assert.equal(
+    chapterCounts.size,
+    SEED_CHAPTERS.length,
+    `Official verified bank must cover all ${SEED_CHAPTERS.length} chapters, got ${chapterCounts.size}`
+  );
+  for (const ch of SEED_CHAPTERS) {
+    const chCount = chapterCounts.get(ch.chapterId) || 0;
+    assert.ok(
+      chCount >= 10,
+      `Expected >= 10 official source-verified MCQs for ${ch.chapterId} (${ch.chapterName}), got ${chCount}`
+    );
+  }
+  for (const letter of ['A', 'B', 'C', 'D'] as const) {
+    assert.ok(
+      answerDistribution[letter] >= 100,
+      `Expected balanced option distribution (>=100 for ${letter}), got ${answerDistribution[letter]}`
+    );
+  }
+});
+
+test('Offline Fail-Safe Engine hides legacy questions by default, supports Hide/Unhide toggle, and powers full non-AI study workflow', () => {
   assert.equal(isCloudUnavailableError(new Error('FirebaseError: resource-exhausted quota exceeded')), true);
   assert.equal(isCloudUnavailableError(new Error('Failed to get document because the client is offline.')), true);
 
@@ -305,14 +407,44 @@ test('Offline Fail-Safe Engine serves all 6 subjects, 55 chapters, 7,108 MCQs, s
   const chapters = offlineGetChapters();
   assert.equal(chapters.length, 55, 'Offline bank must expose all 55 chapters');
 
-  const stats = offlineGetQuestionBankStats();
-  const totalFromStats = stats
+  // By default, previous/legacy questions are hidden and ONLY source-verified official questions are served
+  assert.equal(isLegacyQuestionsHidden(), true, 'Legacy questions must be hidden by default');
+  const defaultVisibleQs = offlineQueryQuestions({ pageSize: 3000 });
+  assert.equal(defaultVisibleQs.length, OFFICIAL_VERIFIED_BANK.length);
+  assert.ok(
+    defaultVisibleQs.every((q) => isOfficialVerifiedQuestion(q) && !isLegacyBankQuestion(q)),
+    'When legacy hide is active, every student-visible question must be official_verified'
+  );
+
+  // Per-question admin hide/unhide works cleanly in offline mode
+  const targetHideId = defaultVisibleQs[0].questionId;
+  offlineSetQuestionHidden(targetHideId, true);
+  assert.equal(
+    offlineQueryQuestions({ pageSize: 3000 }).some((q) => q.questionId === targetHideId),
+    false,
+    'Individually hidden question must not appear in student queries'
+  );
+  offlineSetQuestionHidden(targetHideId, false);
+  assert.equal(
+    offlineQueryQuestions({ pageSize: 3000 }).some((q) => q.questionId === targetHideId),
+    true,
+    'Unhiding an individually hidden question must restore it'
+  );
+
+  // Toggling Hide Legacy OFF restores the full 7,000+ bank; toggling back ON hides legacy again
+  setLegacyQuestionsHidden(false);
+  const statsAll = offlineGetQuestionBankStats();
+  const totalFromStats = statsAll
     .filter((s) => s.scope === 'subject')
     .reduce((sum, s) => sum + s.totalQuestions, 0);
-  assert.ok(totalFromStats >= 7000, `Expected >= 7,000 offline stats total, got ${totalFromStats}`);
+  assert.ok(totalFromStats >= 7000, `Expected >= 7,000 offline stats total when legacy visible, got ${totalFromStats}`);
+  const allMathQs = offlineQueryQuestions({ subjectId: 'sub_maths_041', pageSize: 2500 });
+  assert.ok(allMathQs.length >= 2000, `Expected >= 2,000 offline Maths MCQs when legacy visible, got ${allMathQs.length}`);
 
+  setLegacyQuestionsHidden(true);
   const mathQs = offlineQueryQuestions({ subjectId: 'sub_maths_041', pageSize: 2500 });
-  assert.ok(mathQs.length >= 2000, `Expected >= 2,000 offline Maths MCQs, got ${mathQs.length}`);
+  assert.ok(mathQs.length >= 130, `Expected >= 130 verified official Maths MCQs, got ${mathQs.length}`);
+  assert.ok(mathQs.every((q) => Boolean(q.sourceReference)), 'Every visible Maths MCQ must include sourceReference');
 
   const sampleIds = mathQs.slice(0, 5).map((q) => q.questionId);
   const fetchedById = offlineGetQuestionsByIds(sampleIds);

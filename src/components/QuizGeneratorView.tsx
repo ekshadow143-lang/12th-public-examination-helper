@@ -3,6 +3,8 @@ import {
   AlertCircle,
   Check,
   Clock,
+  Eye,
+  EyeOff,
   Layers,
   Loader2,
   Play,
@@ -13,6 +15,12 @@ import { useAuth } from '../contexts/AuthContext';
 import { apiRequest } from '../lib/apiClient';
 import { normalizeGeminiQuestionCandidate } from '../lib/aiNormalizer';
 import { createQuizAndAttempt, queryQuestions } from '../lib/firestoreService';
+import {
+  isLegacyQuestionsHidden,
+  setLegacyQuestionsHidden,
+  subscribeLegacyVisibility,
+} from '../lib/offlineStore';
+import { LEGACY_BANK_COUNT, OFFICIAL_VERIFIED_COUNT } from '../lib/seedData';
 import { generateStableId } from '../lib/validation';
 import type {
   Chapter,
@@ -203,11 +211,18 @@ export const QuizGeneratorView: React.FC<QuizGeneratorViewProps> = ({
   const [shuffleQuestions, setShuffleQuestions] = useState<boolean>(true);
   const [shuffleOptions, setShuffleOptions] = useState<boolean>(true);
 
+  const [hideLegacy, setHideLegacy] = useState<boolean>(() => isLegacyQuestionsHidden());
   const [availableQuestions, setAvailableQuestions] = useState<Question[]>([]);
   const [checkingBank, setCheckingBank] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [generatingAi, setGeneratingAi] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    return subscribeLegacyVisibility((hidden) => {
+      setHideLegacy(hidden);
+    });
+  }, []);
 
   useEffect(() => {
     if (initialSubjectId) setSubjectId(initialSubjectId);
@@ -316,7 +331,16 @@ export const QuizGeneratorView: React.FC<QuizGeneratorViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [subjectId, selectedChapterIds, difficulty, questionType, sourceType, isOffline, subjects.length]);
+  }, [
+    subjectId,
+    selectedChapterIds,
+    difficulty,
+    questionType,
+    sourceType,
+    isOffline,
+    hideLegacy,
+    subjects.length,
+  ]);
 
   const toggleChapter = (cid: string) => {
     setSelectedChapterIds((prev) =>
@@ -711,6 +735,45 @@ export const QuizGeneratorView: React.FC<QuizGeneratorViewProps> = ({
                   ))}
                 </div>
               </div>
+
+              <div className="sm:col-span-2 rounded-xl border border-[#2A1F42] bg-[#0F0B19] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold text-[#F5F3FF] inline-flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 text-[#34D399]" />
+                    <span>
+                      {hideLegacy
+                        ? 'Showing Source-Verified NCERT, Exemplar & CBSE PYQs Only'
+                        : 'Showing Verified Official Bank + Previous Legacy Questions'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#A79BBF] leading-relaxed">
+                    {hideLegacy
+                      ? `${OFFICIAL_VERIFIED_COUNT} verified textbook & board-exam questions active across all 6 subjects. ${LEGACY_BANK_COUNT.toLocaleString()} older legacy questions are hidden.`
+                      : `All ${OFFICIAL_VERIFIED_COUNT} verified official questions + ${LEGACY_BANK_COUNT.toLocaleString()} previous legacy questions are currently included.`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLegacyQuestionsHidden(!hideLegacy)}
+                  className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors ${
+                    hideLegacy
+                      ? 'bg-[#34D399]/15 border-[#34D399]/45 text-[#34D399] hover:bg-[#34D399]/25'
+                      : 'bg-[#1D1630] border-[#8B5CF6]/50 text-[#C4B5FD] hover:bg-[#8B5CF6]/20'
+                  }`}
+                >
+                  {hideLegacy ? (
+                    <>
+                      <EyeOff className="w-3.5 h-3.5" />
+                      Legacy Hidden (Show All)
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="w-3.5 h-3.5" />
+                      Hide Previous Questions
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -997,8 +1060,12 @@ export const QuizGeneratorView: React.FC<QuizGeneratorViewProps> = ({
               <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#8B5CF6]" />
               <span>
                 {isOffline
-                  ? 'Offline Fail-Safe Mode serves all 7,108 verified NCERT & HOTS questions locally without needing cloud database quota or AI.'
-                  : 'AI practice items are clearly labeled as AI-generated and never presented as official past-year CBSE board papers.'}
+                  ? `Offline Fail-Safe Mode serves ${
+                      hideLegacy
+                        ? `${OFFICIAL_VERIFIED_COUNT} source-verified NCERT, Exemplar & CBSE PYQ questions`
+                        : `${(OFFICIAL_VERIFIED_COUNT + LEGACY_BANK_COUNT).toLocaleString()} total local questions`
+                    } without needing cloud database quota or AI.`
+                  : 'Every verified NCERT, Exemplar & CBSE PYQ displays its exact textbook or board-exam source citation.'}
               </span>
             </div>
           </div>

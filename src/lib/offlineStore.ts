@@ -11,6 +11,10 @@
  */
 import {
   DEFAULT_SESSION_ID,
+  isLegacyBankQuestion,
+  isOfficialVerifiedQuestion,
+  LEGACY_BANK_COUNT,
+  OFFICIAL_VERIFIED_COUNT,
   SEED_BANK_VERSION,
   SEED_CHAPTERS,
   SEED_FLASHCARDS,
@@ -140,6 +144,134 @@ export function subscribeOfflineMode(cb: (state: OfflineModeState) => void): () 
   };
 }
 
+// ==================== LEGACY BANK HIDE / UNHIDE & PER-QUESTION VISIBILITY ====================
+
+const HIDE_LEGACY_PREF_KEY = 'cbse_hide_legacy_questions';
+const HIDDEN_QIDS_KEY = 'cbse_hidden_question_ids';
+
+// Default TRUE so previous/legacy generated questions are hidden immediately
+// and students see ONLY verified NCERT, NCERT Exemplar & CBSE Board PYQ questions.
+let hideLegacyState: boolean = (() => {
+  try {
+    if (typeof window !== 'undefined') {
+      const saved = window.localStorage.getItem(HIDE_LEGACY_PREF_KEY);
+      if (saved === 'false') return false;
+      if (saved === 'true') return true;
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  return true;
+})();
+
+const individuallyHiddenQids = new Set<string>(
+  (() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const raw = window.localStorage.getItem(HIDDEN_QIDS_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed.filter((x): x is string => typeof x === 'string');
+        }
+      }
+    } catch {
+      // Ignore storage parse error
+    }
+    return [];
+  })()
+);
+
+const legacyVisibilityListeners = new Set<(hidden: boolean) => void>();
+
+function persistHiddenQids() {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(HIDDEN_QIDS_KEY, JSON.stringify(Array.from(individuallyHiddenQids)));
+    }
+  } catch {
+    // Ignore storage write error
+  }
+}
+
+function notifyLegacyVisibilityListeners() {
+  for (const cb of legacyVisibilityListeners) {
+    try {
+      cb(hideLegacyState);
+    } catch {
+      // Ignore subscriber errors
+    }
+  }
+}
+
+export function isLegacyQuestionsHidden(): boolean {
+  return hideLegacyState;
+}
+
+export function setLegacyQuestionsHidden(hidden: boolean): void {
+  hideLegacyState = hidden;
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(HIDE_LEGACY_PREF_KEY, hidden ? 'true' : 'false');
+    }
+  } catch {
+    // Ignore storage error
+  }
+  notifyLegacyVisibilityListeners();
+}
+
+export function subscribeLegacyVisibility(cb: (hidden: boolean) => void): () => void {
+  legacyVisibilityListeners.add(cb);
+  return () => {
+    legacyVisibilityListeners.delete(cb);
+  };
+}
+
+export function offlineIsQuestionHidden(questionId: string): boolean {
+  return individuallyHiddenQids.has(questionId);
+}
+
+export function offlineSetQuestionHidden(questionId: string, hidden: boolean): void {
+  if (hidden) {
+    individuallyHiddenQids.add(questionId);
+  } else {
+    individuallyHiddenQids.delete(questionId);
+  }
+  persistHiddenQids();
+  notifyLegacyVisibilityListeners();
+}
+
+export function isQuestionEffectivelyHidden(q: {
+  questionId?: string;
+  tags?: string[];
+  aiGenerated?: boolean;
+  sourceType?: string;
+}): boolean {
+  if (q.questionId && individuallyHiddenQids.has(q.questionId)) return true;
+  if (hideLegacyState && isLegacyBankQuestion(q)) return true;
+  return false;
+}
+
+export function offlineGetBankVisibilitySummary(): {
+  officialCount: number;
+  legacyCount: number;
+  legacyHidden: boolean;
+  individuallyHiddenCount: number;
+  activeVisibleCount: number;
+} {
+  const all = buildOfflineBankCache().questions;
+  let activeVisibleCount = 0;
+  for (const q of all) {
+    if (!isQuestionEffectivelyHidden(q)) activeVisibleCount++;
+  }
+  return {
+    officialCount: OFFICIAL_VERIFIED_COUNT,
+    legacyCount: LEGACY_BANK_COUNT,
+    legacyHidden: hideLegacyState,
+    individuallyHiddenCount: individuallyHiddenQids.size,
+    activeVisibleCount,
+  };
+}
+
 export function isCloudUnavailableError(err: unknown): boolean {
   const raw = err instanceof Error ? err.message : String(err || '');
   const msg = raw.toLowerCase();
@@ -187,7 +319,7 @@ function buildOfflineBankCache(): OfflineBankCache {
     currentAcademicSessionId: DEFAULT_SESSION_ID,
     maintenanceMode: false,
     registrationEnabled: true,
-    announcementBanner: `Offline Fail-Safe Mode active — all ${SEED_QUESTIONS.length.toLocaleString()} curated NCERT & HOTS questions are loaded locally (AI tools paused while offline).`,
+    announcementBanner: `Offline Fail-Safe Mode active — ${OFFICIAL_VERIFIED_COUNT} source-verified NCERT, Exemplar & CBSE PYQ questions loaded locally (legacy bank hidden by default; AI tools paused while offline).`,
     supportedLanguages: ['en', 'ta'],
     defaultQuizSettings: {
       defaultDurationMinutes: 30,
@@ -292,6 +424,8 @@ function buildOfflineBankCache(): OfflineBankCache {
       formulasUsed: item.formulasOrReactions,
       sourceType: item.sourceType,
       sourceCategory: item.sourceCategory,
+      sourceReference: item.sourceReference,
+      sourceYear: item.sourceYear,
       difficulty: item.difficulty,
       marks: item.marks,
       estimatedTime: item.marks <= 1 ? 60 : item.marks * 90,
@@ -505,8 +639,73 @@ export function offlineGetChapters(subjectId?: string): Chapter[] {
 }
 
 export function offlineGetQuestionBankStats(subjectId?: string): QuestionBankStat[] {
-  const all = buildOfflineBankCache().stats;
-  return subjectId ? all.filter((s) => s.subjectId === subjectId) : all;
+  const cache = buildOfflineBankCache();
+  const nowIso = new Date().toISOString();
+  const subCounts = new Map<string, number>();
+  const chCounts = new Map<string, number>();
+  const subOfficialCounts = new Map<string, number>();
+  const chOfficialCounts = new Map<string, number>();
+
+  for (const q of cache.questions) {
+    if (isQuestionEffectivelyHidden(q)) continue;
+    subCounts.set(q.subjectId, (subCounts.get(q.subjectId) || 0) + 1);
+    chCounts.set(q.chapterId, (chCounts.get(q.chapterId) || 0) + 1);
+    if (isOfficialVerifiedQuestion(q)) {
+      subOfficialCounts.set(q.subjectId, (subOfficialCounts.get(q.subjectId) || 0) + 1);
+      chOfficialCounts.set(q.chapterId, (chOfficialCounts.get(q.chapterId) || 0) + 1);
+    }
+  }
+
+  const out: QuestionBankStat[] = [];
+  const targetSubjects = subjectId
+    ? cache.subjects.filter((s) => s.subjectId === subjectId)
+    : cache.subjects;
+  const targetChapters = subjectId
+    ? cache.chapters.filter((c) => c.subjectId === subjectId)
+    : cache.chapters;
+
+  for (const s of targetSubjects) {
+    const count = subCounts.get(s.subjectId) || 0;
+    const offCount = subOfficialCounts.get(s.subjectId) || 0;
+    out.push({
+      statId: `stat_sub_${s.subjectId}`,
+      scope: 'subject',
+      subjectId: s.subjectId,
+      academicSessionId: DEFAULT_SESSION_ID,
+      targetQuota: s.targetQuestionQuota ?? 1000,
+      totalQuestions: count,
+      publishedCount: count,
+      autoValidatedCount: count,
+      officialVerifiedCount: offCount,
+      needsReviewCount: 0,
+      rejectedCount: 0,
+      aiGeneratedCount: 0,
+      duplicateBlockedCount: 0,
+      updatedAt: nowIso,
+    });
+  }
+  for (const c of targetChapters) {
+    const count = chCounts.get(c.chapterId) || 0;
+    const offCount = chOfficialCounts.get(c.chapterId) || 0;
+    out.push({
+      statId: `stat_ch_${c.chapterId}`,
+      scope: 'chapter',
+      subjectId: c.subjectId,
+      chapterId: c.chapterId,
+      academicSessionId: DEFAULT_SESSION_ID,
+      targetQuota: c.targetQuestionQuota ?? 75,
+      totalQuestions: count,
+      publishedCount: count,
+      autoValidatedCount: count,
+      officialVerifiedCount: offCount,
+      needsReviewCount: 0,
+      rejectedCount: 0,
+      aiGeneratedCount: 0,
+      duplicateBlockedCount: 0,
+      updatedAt: nowIso,
+    });
+  }
+  return out;
 }
 
 export interface OfflineQuestionFilters {
@@ -518,10 +717,29 @@ export interface OfflineQuestionFilters {
   textbookCategory?: string;
   publicationStatus?: PublicationStatus | 'all';
   pageSize?: number;
+  includeUnpublished?: boolean;
+  bankTier?: 'all' | 'official_verified' | 'legacy_bank';
 }
 
 export function offlineQueryQuestions(filters: OfflineQuestionFilters): Question[] {
-  let items = buildOfflineBankCache().questions;
+  let items: Question[] = buildOfflineBankCache().questions.map((q) => {
+    const hidden = isQuestionEffectivelyHidden(q);
+    return hidden && q.publicationStatus !== 'archived'
+      ? { ...q, publicationStatus: 'archived' as PublicationStatus }
+      : q;
+  });
+
+  if (!filters.includeUnpublished) {
+    items = items.filter((q) => q.publicationStatus === 'published');
+  } else if (filters.publicationStatus && filters.publicationStatus !== 'all') {
+    items = items.filter((q) => q.publicationStatus === filters.publicationStatus);
+  }
+
+  if (filters.bankTier === 'official_verified') {
+    items = items.filter((q) => isOfficialVerifiedQuestion(q));
+  } else if (filters.bankTier === 'legacy_bank') {
+    items = items.filter((q) => isLegacyBankQuestion(q));
+  }
 
   if (filters.subjectId) {
     items = items.filter((q) => q.subjectId === filters.subjectId);

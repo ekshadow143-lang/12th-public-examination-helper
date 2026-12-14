@@ -677,6 +677,17 @@ export const ExamInterfaceView: React.FC<ExamInterfaceViewProps> = ({
               </div>
             </div>
 
+            {/* Verified Source Provenance */}
+            {currentQuestion.sourceReference && (
+              <div className="rounded-lg border border-[#34D399]/25 bg-[#34D399]/5 px-3 py-1.5 text-[11px] text-[#34D399] flex items-center gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Verified Source: {currentQuestion.sourceReference}
+                  {currentQuestion.sourceYear ? ` (${currentQuestion.sourceYear})` : ''}
+                </span>
+              </div>
+            )}
+
             {/* Question Stem */}
             <div className="text-base sm:text-[17px] text-[#F5F3FF] leading-relaxed">
               <MathText text={currentQuestion.questionText} />

@@ -2,11 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertCircle,
+  BookOpen,
   BookPlus,
   CheckCircle2,
   CloudUpload,
   Database,
   Download,
+  Eye,
+  EyeOff,
   FileUp,
   Loader2,
   Lock,
@@ -17,6 +20,7 @@ import {
   RefreshCw,
   Settings,
   Shield,
+  ShieldCheck,
   Sparkles,
   Square,
   Users,
@@ -27,6 +31,7 @@ import { normalizeGeminiQuestionCandidate } from '../lib/aiNormalizer';
 import { testFirestoreConnection } from '../lib/firebase';
 import {
   bulkSaveValidatedQuestions,
+  bulkSetLegacyQuestionsVisibility,
   createQuestionWithSolution,
   getAdminOverviewData,
   getAdminQuestionSolution,
@@ -40,7 +45,14 @@ import {
   grantOrRevokeAdminRole,
 } from '../lib/firestoreService';
 import {
+  isLegacyQuestionsHidden,
+  subscribeLegacyVisibility,
+} from '../lib/offlineStore';
+import {
   DEFAULT_SESSION_ID,
+  isOfficialVerifiedQuestion,
+  LEGACY_BANK_COUNT,
+  OFFICIAL_VERIFIED_COUNT,
   runSeedDatabase,
   SEED_QUESTIONS,
   SEED_SUBJECT_QUESTION_COUNTS,
@@ -146,12 +158,25 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   // ---- TAB 2: QUESTION BANK REVIEW ----
   const [qFilterSubject, setQFilterSubject] = useState<string>(subjects[0]?.subjectId || '');
   const [qFilterChapter, setQFilterChapter] = useState<string>('all');
-  const [qFilterStatus, setQFilterStatus] = useState<'all' | 'published' | 'pending_review' | 'draft'>('all');
+  const [qFilterStatus, setQFilterStatus] = useState<
+    'all' | 'published' | 'pending_review' | 'draft' | 'archived'
+  >('all');
+  const [qFilterBankTier, setQFilterBankTier] = useState<
+    'all' | 'official_verified' | 'legacy_bank'
+  >('official_verified');
+  const [legacyHidden, setLegacyHidden] = useState<boolean>(() => isLegacyQuestionsHidden());
+  const [togglingLegacy, setTogglingLegacy] = useState(false);
   const [qSearchText, setQSearchText] = useState<string>('');
   const [bankQuestions, setBankQuestions] = useState<Question[]>([]);
   const [loadingBankQs, setLoadingBankQs] = useState(false);
   const [expandedSol, setExpandedSol] = useState<Record<string, QuestionSolution | null>>({});
   const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
+
+  useEffect(() => {
+    return subscribeLegacyVisibility((hidden) => {
+      setLegacyHidden(hidden);
+    });
+  }, []);
 
   // ---- TAB 3: MANUAL QUESTION STUDIO ----
   const [studioSubjectId, setStudioSubjectId] = useState<string>(subjects[0]?.subjectId || '');
@@ -276,12 +301,55 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       const qs = await queryQuestions({
         subjectId: qFilterSubject,
         publicationStatus: qFilterStatus,
+        bankTier: qFilterBankTier,
         includeUnpublished: true,
         pageSize: 2500,
       });
       setBankQuestions(qs);
     } finally {
       setLoadingBankQs(false);
+    }
+  };
+
+  const handleToggleLegacyVisibility = async (hide: boolean) => {
+    setTogglingLegacy(true);
+    setBanner(null);
+    setSyncProgressMsg(
+      hide
+        ? 'Hiding all previous/legacy questions across the platform...'
+        : 'Restoring previous/legacy questions...'
+    );
+    try {
+      const res = await bulkSetLegacyQuestionsVisibility(
+        adminUid,
+        adminEmail,
+        hide,
+        (msg) => setSyncProgressMsg(msg)
+      );
+      await onRefreshAll();
+      if (tab === 'questions') await loadQuestionsTab();
+      setBanner({
+        type: 'ok',
+        msg: hide
+          ? `Previous/legacy questions are now HIDDEN (${
+              res.mode === 'cloud' && res.updatedCloud > 0
+                ? `${res.updatedCloud} archived in Cloud Firestore + `
+                : ''
+            }local fail-safe filter active). Students now see only the ${OFFICIAL_VERIFIED_COUNT} source-verified NCERT, Exemplar & CBSE PYQ questions.`
+          : `Previous/legacy questions are now VISIBLE again (${
+              res.mode === 'cloud' && res.updatedCloud > 0
+                ? `${res.updatedCloud} restored in Cloud Firestore + `
+                : ''
+            }local filter updated).`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'err',
+        msg: err instanceof Error ? err.message : 'Failed to update legacy question visibility.',
+      });
+    } finally {
+      setTogglingLegacy(false);
+      setSyncProgressMsg('');
     }
   };
 
@@ -300,7 +368,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     if (tab === 'health') {
       void runSystemHealthProbe();
     }
-  }, [tab, qFilterSubject, qFilterStatus]);
+  }, [tab, qFilterSubject, qFilterStatus, qFilterBankTier, legacyHidden]);
 
   const runSystemHealthProbe = async () => {
     setProbingHealth(true);
@@ -945,6 +1013,25 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            onClick={() => void handleToggleLegacyVisibility(!legacyHidden)}
+            disabled={togglingLegacy}
+            className={`rounded-xl px-3.5 py-2 text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors ${
+              legacyHidden
+                ? 'bg-[#34D399]/15 border-[#34D399]/45 text-[#34D399] hover:bg-[#34D399]/25'
+                : 'bg-[#FBBF24]/15 border-[#FBBF24]/45 text-[#FDE68A] hover:bg-[#FBBF24]/25'
+            }`}
+          >
+            {togglingLegacy ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : legacyHidden ? (
+              <EyeOff className="w-3.5 h-3.5" />
+            ) : (
+              <Eye className="w-3.5 h-3.5" />
+            )}
+            {legacyHidden ? 'Legacy Hidden (Unhide)' : 'Hide All Legacy Questions'}
+          </button>
+          <button
+            type="button"
             onClick={() => void handleRecomputeAllStats()}
             disabled={recomputing}
             className="btn-secondary rounded-xl px-3.5 py-2 text-xs font-medium inline-flex items-center gap-1.5"
@@ -959,7 +1046,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             className="btn-primary rounded-xl px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
           >
             {seeding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CloudUpload className="w-3.5 h-3.5" />}
-            Sync All {SEED_QUESTIONS.length.toLocaleString()} MCQs to Cloud
+            Sync Verified Bank to Cloud
           </button>
           {onLockAdmin && (
             <button
@@ -1358,8 +1445,64 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       {/* TAB 2: QUESTION BANK REVIEW */}
       {tab === 'questions' && (
         <div className="space-y-4">
+          {/* Verified Official vs Legacy Visibility Banner */}
+          <div className="rounded-2xl border border-[#2A1F42] bg-[#151020] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="text-sm font-semibold text-[#F5F3FF] inline-flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#34D399]" />
+                <span>Source-Verified Bank &amp; Legacy Visibility Control</span>
+              </div>
+              <p className="text-xs text-[#A79BBF] leading-relaxed">
+                <strong className="text-[#34D399] tabular-nums">{OFFICIAL_VERIFIED_COUNT}</strong>{' '}
+                source-verified NCERT Exercise, NCERT Exemplar &amp; CBSE PYQ questions are active across all 6 subjects.{' '}
+                <strong className="text-[#F5F3FF] tabular-nums">
+                  {LEGACY_BANK_COUNT.toLocaleString()}
+                </strong>{' '}
+                previous/legacy questions are currently{' '}
+                <strong className={legacyHidden ? 'text-[#34D399]' : 'text-[#FDE68A]'}>
+                  {legacyHidden ? 'HIDDEN from students' : 'VISIBLE to students'}
+                </strong>
+                .
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={togglingLegacy}
+                onClick={() => void handleToggleLegacyVisibility(!legacyHidden)}
+                className={`rounded-xl px-4 py-2 text-xs font-semibold border inline-flex items-center gap-1.5 ${
+                  legacyHidden
+                    ? 'bg-[#1D1630] border-[#8B5CF6]/50 text-[#C4B5FD] hover:bg-[#8B5CF6]/20'
+                    : 'bg-[#FB7185]/15 border-[#FB7185]/45 text-[#FDA4AF] hover:bg-[#FB7185]/25'
+                }`}
+              >
+                {togglingLegacy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : legacyHidden ? (
+                  <Eye className="w-3.5 h-3.5" />
+                ) : (
+                  <EyeOff className="w-3.5 h-3.5" />
+                )}
+                {legacyHidden ? 'Unhide Legacy Questions' : 'Hide All Previous Questions'}
+              </button>
+            </div>
+          </div>
+
           <div className="flex flex-wrap gap-3 items-center justify-between">
             <div className="flex flex-wrap gap-2 items-center">
+              <select
+                value={qFilterBankTier}
+                onChange={(e) =>
+                  setQFilterBankTier(
+                    e.target.value as 'all' | 'official_verified' | 'legacy_bank'
+                  )
+                }
+                className="input-dark rounded-xl px-3 py-2 text-xs font-medium text-[#C4B5FD]"
+              >
+                <option value="official_verified">Verified Official NCERT &amp; PYQ</option>
+                <option value="legacy_bank">Previous / Legacy Bank</option>
+                <option value="all">All Question Banks</option>
+              </select>
               <select
                 value={qFilterSubject}
                 onChange={(e) => {
@@ -1389,12 +1532,20 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               <select
                 value={qFilterStatus}
                 onChange={(e) =>
-                  setQFilterStatus(e.target.value as 'all' | 'published' | 'pending_review' | 'draft')
+                  setQFilterStatus(
+                    e.target.value as
+                      | 'all'
+                      | 'published'
+                      | 'pending_review'
+                      | 'draft'
+                      | 'archived'
+                  )
                 }
                 className="input-dark rounded-xl px-3 py-2 text-xs"
               >
                 <option value="all">All Statuses</option>
-                <option value="published">Published</option>
+                <option value="published">Published (Visible)</option>
+                <option value="archived">Hidden / Archived</option>
                 <option value="pending_review">Pending Review</option>
                 <option value="draft">Draft</option>
               </select>
@@ -1415,23 +1566,17 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             <div className="py-12 text-center text-sm text-[#A79BBF]">Loading question bank...</div>
           ) : (
             <div className="space-y-3">
-              {filteredBankQuestions.map((q) => (
+              {filteredBankQuestions.map((q) => {
+                const isOfficial = isOfficialVerifiedQuestion(q);
+                return (
                 <div
                   key={q.questionId}
                   className="rounded-xl border border-[#2A1F42] bg-[#151020] p-4 space-y-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#A79BBF]">
                     <span className="font-mono text-[#C4B5FD]">
-                      {q.questionType} · {q.marks}M ·{' '}
-                      {q.tags?.includes('outside_application') ||
-                      q.textbookCategory === 'competency_textbook'
-                        ? 'Outside/HOTS'
-                        : q.sourceType === 'ncert_exercise' ||
-                            q.tags?.includes('book_back') ||
-                            q.textbookCategory === 'exercise'
-                          ? 'Book-Back'
-                          : 'Book-Inside'}{' '}
-                      · {q.sourceType} · {q.publicationStatus}
+                      {isOfficial ? 'VERIFIED OFFICIAL' : 'LEGACY'} · {q.questionType} · {q.marks}M ·{' '}
+                      {q.sourceType} · {q.publicationStatus === 'archived' ? 'hidden' : q.publicationStatus}
                       {q.chapterName ? ` · ${q.chapterName}` : ''}
                     </span>
                     <div className="flex flex-wrap items-center gap-2">
@@ -1477,7 +1622,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                           }}
                           className="rounded-lg px-2.5 py-1 text-[11px] bg-[#34D399]/15 border border-[#34D399]/40 text-[#34D399]"
                         >
-                          Approve & Publish
+                          Unhide &amp; Publish
                         </button>
                       )}
                       {q.publicationStatus !== 'archived' && (
@@ -1496,11 +1641,20 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                           }}
                           className="rounded-lg px-2.5 py-1 text-[11px] bg-[#FB7185]/15 border border-[#FB7185]/40 text-[#FDA4AF]"
                         >
-                          Archive
+                          Hide / Archive
                         </button>
                       )}
                     </div>
                   </div>
+                  {q.sourceReference && (
+                    <div className="text-[11px] text-[#34D399] inline-flex items-center gap-1.5">
+                      <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        Verified Source: {q.sourceReference}
+                        {q.sourceYear ? ` (${q.sourceYear})` : ''}
+                      </span>
+                    </div>
+                  )}
                   <div className="text-sm text-[#F5F3FF]">
                     <MathText text={q.questionText} />
                   </div>
@@ -1515,7 +1669,8 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

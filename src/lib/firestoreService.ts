@@ -19,7 +19,9 @@ import { db, handleFirestoreError, OperationType } from './firebase';
 import {
   enableOfflineMode,
   isCloudUnavailableError,
+  isLegacyQuestionsHidden,
   isOfflineMode,
+  isQuestionEffectivelyHidden,
   offlineAutosaveAttemptAnswer,
   offlineCreateQuizAndAttempt,
   offlineCreateStudyPlanWithTasks,
@@ -39,11 +41,14 @@ import {
   offlineGetUnits,
   offlineQueryQuestions,
   offlineRecordFlashcardReview,
+  offlineSetQuestionHidden,
   offlineSubmitQuizAttemptAndRecordAnalytics,
   offlineToggleBookmark,
   offlineUpdateMistakeEntry,
   offlineUpdateStudyTaskStatus,
+  setLegacyQuestionsHidden,
 } from './offlineStore';
+import { isLegacyBankQuestion, isOfficialVerifiedQuestion } from './seedData';
 import {
   clampString,
   computeFastHash,
@@ -337,6 +342,7 @@ export interface QuestionQueryFilters {
   publicationStatus?: PublicationStatus | 'all';
   pageSize?: number;
   includeUnpublished?: boolean;
+  bankTier?: 'all' | 'official_verified' | 'legacy_bank';
 }
 
 export async function queryQuestions(filters: QuestionQueryFilters): Promise<Question[]> {
@@ -359,13 +365,15 @@ export async function queryQuestions(filters: QuestionQueryFilters): Promise<Que
     const snap = await getDocs(query(collection(db, 'questions'), ...constraints));
     let items = snap.docs.map((d) => d.data() as Question);
 
-    // If cloud returned zero questions for a student query, transparently serve from built-in bank
-    if (items.length === 0 && !filters.includeUnpublished) {
-      const localMatches = offlineQueryQuestions(filters);
-      if (localMatches.length > 0) {
-        enableOfflineMode('quota_or_network_fallback');
-        return localMatches;
-      }
+    if (!filters.includeUnpublished) {
+      // Respect Hide Legacy Questions toggle and individually hidden items
+      items = items.filter((q) => !isQuestionEffectivelyHidden(q));
+    }
+
+    if (filters.bankTier === 'official_verified') {
+      items = items.filter((q) => isOfficialVerifiedQuestion(q));
+    } else if (filters.bankTier === 'legacy_bank') {
+      items = items.filter((q) => isLegacyBankQuestion(q));
     }
 
     if (filters.chapterIds && filters.chapterIds.length > 1) {
@@ -384,6 +392,30 @@ export async function queryQuestions(filters: QuestionQueryFilters): Promise<Que
     if (filters.textbookCategory && filters.textbookCategory !== 'all') {
       items = items.filter((q) => q.textbookCategory === filters.textbookCategory);
     }
+
+    // If cloud has not yet synced the new Official Verified NCERT/PYQ bank
+    // (e.g. legacy hide is ON and cloud only held legacy docs), transparently
+    // serve the verified official questions from the built-in bank without forcing offline mode.
+    if (items.length === 0 && !filters.includeUnpublished) {
+      const localMatches = offlineQueryQuestions(filters);
+      if (localMatches.length > 0) {
+        return localMatches;
+      }
+    }
+
+    // For Admin Review, if official verified items haven't been synced to cloud yet,
+    // prepend the built-in verified official items so admin can inspect/manage them immediately.
+    if (filters.includeUnpublished && filters.bankTier !== 'legacy_bank') {
+      const existingIds = new Set(items.map((q) => q.questionId));
+      const localOfficial = offlineQueryQuestions({
+        ...filters,
+        bankTier: 'official_verified',
+      }).filter((q) => !existingIds.has(q.questionId));
+      if (localOfficial.length > 0) {
+        items = [...localOfficial, ...items];
+      }
+    }
+
     return items;
   } catch (err) {
     if (isCloudUnavailableError(err)) {
@@ -398,14 +430,22 @@ export async function getQuestionsByIds(questionIds: string[]): Promise<Question
   if (questionIds.length === 0) return [];
   if (isOfflineMode()) return offlineGetQuestionsByIds(questionIds);
   try {
-    const docs = await Promise.all(
-      questionIds.slice(0, 100).map((qid) => getDoc(doc(db, 'questions', qid)))
-    );
-    const found = docs.filter((d) => d.exists()).map((d) => d.data() as Question);
-    if (found.length === 0) {
-      return offlineGetQuestionsByIds(questionIds);
+    const requested = questionIds.slice(0, 100);
+    const docs = await Promise.all(requested.map((qid) => getDoc(doc(db, 'questions', qid))));
+    const foundMap = new Map<string, Question>();
+    for (const d of docs) {
+      if (d.exists()) {
+        const q = d.data() as Question;
+        foundMap.set(q.questionId || d.id, q);
+      }
     }
-    return found;
+    const missing = requested.filter((id) => !foundMap.has(id));
+    if (missing.length > 0) {
+      for (const localQ of offlineGetQuestionsByIds(missing)) {
+        foundMap.set(localQ.questionId, localQ);
+      }
+    }
+    return requested.map((id) => foundMap.get(id)).filter((q): q is Question => Boolean(q));
   } catch (err) {
     if (isCloudUnavailableError(err)) {
       enableOfflineMode('quota_or_network_fallback');
@@ -482,10 +522,16 @@ export async function unlockQuestionSolution(
 }
 
 export async function getAdminQuestionSolution(questionId: string): Promise<QuestionSolution | null> {
+  if (isOfflineMode()) return offlineGetQuestionSolution(questionId);
   try {
     const snap = await getDoc(doc(db, 'questionSolutions', questionId));
-    return snap.exists() ? (snap.data() as QuestionSolution) : null;
+    return snap.exists()
+      ? (snap.data() as QuestionSolution)
+      : offlineGetQuestionSolution(questionId);
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      return offlineGetQuestionSolution(questionId);
+    }
     handleFirestoreError(err, OperationType.GET, `questionSolutions/${questionId}`);
   }
 }
@@ -1513,6 +1559,8 @@ export async function updateQuestionVerification(
   publicationStatus: PublicationStatus,
   qualityStatus?: Question['qualityStatus']
 ): Promise<void> {
+  offlineSetQuestionHidden(questionId, publicationStatus === 'archived');
+  if (isOfflineMode()) return;
   try {
     await updateDoc(
       doc(db, 'questions', questionId),
@@ -1533,7 +1581,77 @@ export async function updateQuestionVerification(
       `Set verification=${verificationStatus}, publication=${publicationStatus}`
     );
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      return;
+    }
     handleFirestoreError(err, OperationType.UPDATE, `questions/${questionId}`);
+  }
+}
+
+/**
+ * Hides (archives) or unhides (publishes) all previous/legacy questions across
+ * both the local fail-safe bank and Cloud Firestore (when online).
+ */
+export async function bulkSetLegacyQuestionsVisibility(
+  adminUid: string,
+  adminEmail: string,
+  hide: boolean,
+  onProgress?: (msg: string) => void
+): Promise<{ updatedCloud: number; mode: 'cloud' | 'offline'; legacyHidden: boolean }> {
+  setLegacyQuestionsHidden(hide);
+  const targetStatus: PublicationStatus = hide ? 'archived' : 'published';
+
+  if (isOfflineMode()) {
+    onProgress?.(
+      hide
+        ? 'All previous/legacy questions are now hidden in Offline Mode. Only verified NCERT & CBSE PYQ questions are active.'
+        : 'Previous/legacy questions are now visible again alongside verified NCERT & CBSE PYQ questions.'
+    );
+    return { updatedCloud: 0, mode: 'offline', legacyHidden: isLegacyQuestionsHidden() };
+  }
+
+  let updatedCloud = 0;
+  try {
+    onProgress?.(hide ? 'Scanning cloud question bank to hide legacy questions...' : 'Scanning cloud question bank to restore legacy questions...');
+    const snap = await getDocs(query(collection(db, 'questions'), limit(3000)));
+    const targetDocs = snap.docs.filter((d) => {
+      const data = d.data() as Question;
+      return isLegacyBankQuestion(data) && data.publicationStatus !== targetStatus;
+    });
+
+    for (let i = 0; i < targetDocs.length; i += 200) {
+      const slice = targetDocs.slice(i, i + 200);
+      const batch = writeBatch(db);
+      for (const d of slice) {
+        batch.update(d.ref, {
+          publicationStatus: targetStatus,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      updatedCloud += slice.length;
+      onProgress?.(
+        `${hide ? 'Hid' : 'Restored'} ${updatedCloud}/${targetDocs.length} legacy questions in Cloud Firestore...`
+      );
+    }
+
+    await logAdminAction(
+      adminUid,
+      adminEmail,
+      hide ? 'hide_legacy_questions' : 'unhide_legacy_questions',
+      'questions',
+      'legacy_bank',
+      `${hide ? 'Archived' : 'Published'} ${updatedCloud} legacy questions in cloud + updated local preference`
+    ).catch(() => {
+      // Non-fatal if audit write hits quota
+    });
+
+    return { updatedCloud, mode: 'cloud', legacyHidden: isLegacyQuestionsHidden() };
+  } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      return { updatedCloud, mode: 'offline', legacyHidden: isLegacyQuestionsHidden() };
+    }
+    throw err;
   }
 }
 

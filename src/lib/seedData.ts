@@ -3,6 +3,7 @@ import { db, handleFirestoreError, OperationType } from './firebase';
 import { computeFastHash, extractTokenSignature, normalizeStemText } from './validation';
 import { VERIFIED_MCQ_PACK } from './verifiedMcqPack';
 import { COMPREHENSIVE_MCQ_BANK, deduplicateSeedQuestions } from './questionBanks';
+import { OFFICIAL_VERIFIED_BANK } from './questionBanks/official';
 import type {
   Achievement,
   AnswerOption,
@@ -15,7 +16,7 @@ import type {
 } from '../types/database';
 
 export const DEFAULT_SESSION_ID = '2026_27';
-export const SEED_BANK_VERSION = '3.1.0';
+export const SEED_BANK_VERSION = '4.0.0';
 
 export interface SeedSubjectSpec {
   subjectId: string;
@@ -352,6 +353,8 @@ interface SeedQuestionBundle {
   answerOptions?: AnswerOption[];
   sourceType: SourceType;
   sourceCategory: SourceCategory;
+  sourceReference?: string;
+  sourceYear?: number;
   difficulty: Difficulty;
   marks: number;
   cognitiveSkill: CognitiveSkill;
@@ -1057,11 +1060,64 @@ print(data, res)`,
   },
 ];
 
-export const SEED_QUESTIONS: SeedQuestionBundle[] = deduplicateSeedQuestions([
+function tagLegacyItem(q: SeedQuestionBundle): SeedQuestionBundle {
+  const baseTags =
+    Array.isArray(q.tags) && q.tags.length > 0
+      ? q.tags
+      : [q.textbookCategory === 'competency_textbook' ? 'outside_application' : 'book_inside'];
+  const merged = Array.from(new Set([...baseTags, 'legacy_bank']));
+  return { ...q, tags: merged };
+}
+
+function tagOfficialItem(q: SeedQuestionBundle): SeedQuestionBundle {
+  const baseTags = Array.isArray(q.tags) ? q.tags : [];
+  const merged = Array.from(new Set(['official_verified', ...baseTags.filter((t) => t !== 'legacy_bank')]));
+  return { ...q, tags: merged };
+}
+
+export function isOfficialVerifiedQuestion(q: { questionId?: string; tags?: string[] }): boolean {
+  if (!q) return false;
+  if (typeof q.questionId === 'string' && q.questionId.startsWith('q_off_')) return true;
+  return Array.isArray(q.tags) && q.tags.includes('official_verified');
+}
+
+export function isLegacyBankQuestion(q: {
+  questionId?: string;
+  tags?: string[];
+  aiGenerated?: boolean;
+  sourceType?: string;
+}): boolean {
+  if (!q) return false;
+  if (isOfficialVerifiedQuestion(q)) return false;
+  if (Array.isArray(q.tags) && q.tags.includes('legacy_bank')) return true;
+  if (q.sourceType === 'teacher_added' || q.aiGenerated) return false;
+  return true;
+}
+
+const OFFICIAL_TAGGED_QUESTIONS: SeedQuestionBundle[] = OFFICIAL_VERIFIED_BANK.map(tagOfficialItem);
+const LEGACY_TAGGED_QUESTIONS: SeedQuestionBundle[] = [
   ...BASE_SEED_QUESTIONS,
   ...VERIFIED_MCQ_PACK,
   ...COMPREHENSIVE_MCQ_BANK,
+].map(tagLegacyItem);
+
+export const SEED_QUESTIONS: SeedQuestionBundle[] = deduplicateSeedQuestions([
+  ...OFFICIAL_TAGGED_QUESTIONS,
+  ...LEGACY_TAGGED_QUESTIONS,
 ]);
+
+export const OFFICIAL_VERIFIED_COUNT = SEED_QUESTIONS.filter((q) => isOfficialVerifiedQuestion(q)).length;
+export const LEGACY_BANK_COUNT = SEED_QUESTIONS.filter((q) => isLegacyBankQuestion(q)).length;
+
+export const OFFICIAL_SUBJECT_QUESTION_COUNTS: Record<string, number> = SEED_QUESTIONS.reduce(
+  (acc, q) => {
+    if (isOfficialVerifiedQuestion(q)) {
+      acc[q.subjectId] = (acc[q.subjectId] || 0) + 1;
+    }
+    return acc;
+  },
+  {} as Record<string, number>
+);
 
 export const SEED_FLASHCARDS = [
   {
@@ -1198,7 +1254,8 @@ function buildQuestionAndSolutionOps(
   q: SeedQuestionBundle,
   adminUid: string,
   now: ReturnType<typeof serverTimestamp>,
-  existingCreatedAt?: unknown
+  existingCreatedAt?: unknown,
+  options?: { publishLegacy?: boolean }
 ): SeedWriteOp[] {
   const stemHash = computeFastHash(normalizeStemText(q.questionText));
   const tokens = extractTokenSignature(q.questionText);
@@ -1206,6 +1263,8 @@ function buildQuestionAndSolutionOps(
     Array.isArray(q.tags) && q.tags.length > 0
       ? q.tags
       : [q.textbookCategory === 'competency_textbook' ? 'outside_application' : 'book_inside'];
+  const isOfficial = isOfficialVerifiedQuestion(q);
+  const publicationStatus = isOfficial || options?.publishLegacy ? 'published' : 'archived';
 
   const questionDoc: Record<string, unknown> = {
     questionId: q.questionId,
@@ -1235,13 +1294,15 @@ function buildQuestionAndSolutionOps(
     fingerprint: stemHash,
     tokenSignature: tokens,
     aiGenerated: false,
-    publicationStatus: 'published',
+    publicationStatus,
     createdAt: existingCreatedAt ?? now,
     updatedAt: now,
     createdBy: adminUid,
     version: 1,
     isActive: true,
   };
+  if (q.sourceReference) questionDoc.sourceReference = q.sourceReference;
+  if (typeof q.sourceYear === 'number') questionDoc.sourceYear = q.sourceYear;
   if (q.hint) questionDoc.hint = q.hint;
   if (q.answerOptions) questionDoc.answerOptions = q.answerOptions;
   if (q.codeSnippet) questionDoc.codeSnippet = q.codeSnippet;

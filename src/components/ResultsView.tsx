@@ -322,6 +322,16 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                 </div>
               </div>
 
+              {q.sourceReference && (
+                <div className="text-[11px] text-[#34D399] flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Verified Source: {q.sourceReference}
+                    {q.sourceYear ? ` (${q.sourceYear})` : ''}
+                  </span>
+                </div>
+              )}
+
               <div className="text-sm sm:text-base text-[#F5F3FF]">
                 <MathText text={q.questionText} />
               </div>

@@ -9,6 +9,7 @@ import {
   Download,
   FileUp,
   Loader2,
+  Lock,
   Pause,
   Pencil,
   Play,
@@ -71,6 +72,7 @@ interface AdminConsoleViewProps {
   bankStats: QuestionBankStat[];
   appConfig: AppConfig | null;
   onRefreshAll: () => Promise<void>;
+  onLockAdmin?: () => void;
 }
 
 type AdminTab =
@@ -108,6 +110,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   bankStats,
   appConfig,
   onRefreshAll,
+  onLockAdmin,
 }) => {
   const [tab, setTab] = useState<AdminTab>('pipeline');
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
@@ -958,6 +961,16 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             {seeding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CloudUpload className="w-3.5 h-3.5" />}
             Sync All {SEED_QUESTIONS.length.toLocaleString()} MCQs to Cloud
           </button>
+          {onLockAdmin && (
+            <button
+              type="button"
+              onClick={onLockAdmin}
+              className="btn-secondary rounded-xl px-3.5 py-2 text-xs font-medium inline-flex items-center gap-1.5 border-[#FB7185]/35 text-[#FDA4AF] hover:text-[#F5F3FF]"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              Lock Panel
+            </button>
+          )}
         </div>
       </div>
 

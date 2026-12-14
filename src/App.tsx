@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Loader2, MailCheck, RefreshCw } from 'lucide-react';
 import { AdminConsoleView } from './components/AdminConsoleView';
+import { AdminPasswordGate } from './components/AdminPasswordGate';
 import { AnalyticsView } from './components/AnalyticsView';
 import { AppShell, type AppRoute } from './components/AppShell';
 import { AuthView } from './components/AuthView';
@@ -15,7 +16,12 @@ import { RevisionCenterView } from './components/RevisionCenterView';
 import { StudyPlannerView } from './components/StudyPlannerView';
 import { SubjectLibraryView } from './components/SubjectLibraryView';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
-import { apiRequest } from './lib/apiClient';
+import {
+  apiRequest,
+  clearAdminSessionToken,
+  setAdminSessionToken,
+  setOnAdminLocked,
+} from './lib/apiClient';
 import {
   createQuizAndAttempt,
   getAppConfig,
@@ -59,11 +65,24 @@ const WorkspaceApp: React.FC = () => {
     seedingBaseline,
     seedingMessage,
     emailVerificationRequired,
+    offlineMode,
+    enterOfflineGuestMode,
+    toggleOfflineMode,
     resendVerificationEmail,
     refreshEmailVerification,
     completeOnboarding,
     logout,
   } = useAuth();
+
+  const isOfflineGuest = offlineMode.active && offlineMode.guestMode && !firebaseUser;
+  const hasWorkspaceAccess = Boolean(firebaseUser) || isOfflineGuest;
+  const effectiveUserId = firebaseUser?.uid || 'offline_student';
+  const effectiveUserName =
+    userAccount?.displayName ||
+    firebaseUser?.displayName ||
+    (isOfflineGuest ? 'Offline Student' : 'Class XII Student');
+  const effectiveUserEmail =
+    firebaseUser?.email || (isOfflineGuest ? 'Offline Mode · 7,108 Local MCQs' : '');
 
   const [authScreen, setAuthScreen] = useState<'landing' | 'login' | 'signup'>('landing');
   const [route, setRoute] = useState<AppRoute>('dashboard');
@@ -121,8 +140,59 @@ const WorkspaceApp: React.FC = () => {
   const [verifyingEmail, setVerifyingEmail] = useState(false);
   const [verificationMsg, setVerificationMsg] = useState<string | null>(null);
 
+  // Admin Console second-layer password lock state (token kept strictly in memory)
+  const [adminUnlocked, setAdminUnlocked] = useState(false);
+  const [adminSessionExpiresAt, setAdminSessionExpiresAt] = useState<number | null>(null);
+
+  const lockAdminPanel = useCallback(() => {
+    clearAdminSessionToken();
+    setAdminUnlocked(false);
+    setAdminSessionExpiresAt(null);
+  }, []);
+
+  useEffect(() => {
+    setOnAdminLocked(() => {
+      setAdminUnlocked(false);
+      setAdminSessionExpiresAt(null);
+    });
+    return () => setOnAdminLocked(null);
+  }, []);
+
+  useEffect(() => {
+    if (!firebaseUser || !isAdmin) {
+      lockAdminPanel();
+    }
+  }, [firebaseUser, isAdmin, lockAdminPanel]);
+
+  useEffect(() => {
+    if (!adminUnlocked || !adminSessionExpiresAt) return;
+    const remainingMs = adminSessionExpiresAt - Date.now();
+    if (remainingMs <= 0) {
+      lockAdminPanel();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      lockAdminPanel();
+    }, remainingMs);
+    return () => window.clearTimeout(timer);
+  }, [adminUnlocked, adminSessionExpiresAt, lockAdminPanel]);
+
+  const handleSecureLogout = useCallback(async () => {
+    lockAdminPanel();
+    setActiveExam(null);
+    setActiveAttemptId(null);
+    setReviewBundle(null);
+    setQueuedLiveTest(null);
+    try {
+      window.localStorage.removeItem(ACTIVE_ATTEMPT_STORAGE_KEY);
+    } catch {
+      // Ignore storage error
+    }
+    await logout();
+  }, [lockAdminPanel, logout]);
+
   const loadWorkspaceData = useCallback(async () => {
-    if (!firebaseUser) return;
+    if (!hasWorkspaceAccess) return;
     setLoadingWorkspace(true);
     try {
       const [subs, chs, stats, cfg, dash] = await Promise.all([
@@ -130,7 +200,7 @@ const WorkspaceApp: React.FC = () => {
         getChapters(undefined, DEFAULT_SESSION_ID),
         getQuestionBankStats(),
         getAppConfig(),
-        getStudentDashboardData(firebaseUser.uid),
+        getStudentDashboardData(effectiveUserId),
       ]);
       setSubjects(subs);
       setChapters(chs);
@@ -143,32 +213,37 @@ const WorkspaceApp: React.FC = () => {
       setBookmarks(dash.bookmarks);
       setTasks(dash.tasks);
 
-      // Check for active in-progress attempt in localStorage or latest attempts
-      const storedAttemptId = window.localStorage.getItem(ACTIVE_ATTEMPT_STORAGE_KEY);
-      const inProgress =
-        dash.attempts.find(
-          (a) => a.attemptId === storedAttemptId && a.submissionStatus === 'in_progress'
-        ) || dash.attempts.find((a) => a.submissionStatus === 'in_progress');
-
-      if (inProgress) {
-        setActiveAttemptId(inProgress.attemptId);
-        window.localStorage.setItem(ACTIVE_ATTEMPT_STORAGE_KEY, inProgress.attemptId);
-      } else {
+      if (offlineMode.active) {
+        // In Offline Fail-Safe Mode, reloading intentionally starts cleanly from the beginning
         setActiveAttemptId(null);
-        window.localStorage.removeItem(ACTIVE_ATTEMPT_STORAGE_KEY);
+      } else {
+        // Check for active in-progress attempt in localStorage or latest attempts
+        const storedAttemptId = window.localStorage.getItem(ACTIVE_ATTEMPT_STORAGE_KEY);
+        const inProgress =
+          dash.attempts.find(
+            (a) => a.attemptId === storedAttemptId && a.submissionStatus === 'in_progress'
+          ) || dash.attempts.find((a) => a.submissionStatus === 'in_progress');
+
+        if (inProgress) {
+          setActiveAttemptId(inProgress.attemptId);
+          window.localStorage.setItem(ACTIVE_ATTEMPT_STORAGE_KEY, inProgress.attemptId);
+        } else {
+          setActiveAttemptId(null);
+          window.localStorage.removeItem(ACTIVE_ATTEMPT_STORAGE_KEY);
+        }
       }
     } catch (err) {
       console.error('Workspace hydration error:', err);
     } finally {
       setLoadingWorkspace(false);
     }
-  }, [firebaseUser]);
+  }, [hasWorkspaceAccess, effectiveUserId, offlineMode.active]);
 
   useEffect(() => {
-    if (firebaseUser && !emailVerificationRequired) {
+    if (hasWorkspaceAccess && !emailVerificationRequired) {
       void loadWorkspaceData();
     }
-  }, [firebaseUser, emailVerificationRequired, seedingBaseline, loadWorkspaceData]);
+  }, [hasWorkspaceAccess, emailVerificationRequired, seedingBaseline, offlineMode.active, loadWorkspaceData]);
 
   const resumeExamById = useCallback(
     async (attemptId: string) => {
@@ -207,7 +282,7 @@ const WorkspaceApp: React.FC = () => {
   }, [firebaseUser, emailVerificationRequired, activeAttemptId, activeExam, route]);
 
   const openResultByAttemptId = async (attemptId: string) => {
-    if (!firebaseUser) return;
+    if (!hasWorkspaceAccess) return;
     const matchedRes = results.find((r) => r.attemptId === attemptId);
     const bundle = await getQuizAndAttempt(attemptId);
     if (!bundle || !matchedRes) return;
@@ -220,7 +295,7 @@ const WorkspaceApp: React.FC = () => {
     await Promise.all(
       qs.map(async (q) => {
         try {
-          const s = await unlockQuestionSolution(firebaseUser.uid, q.questionId, attemptId);
+          const s = await unlockQuestionSolution(effectiveUserId, q.questionId, attemptId);
           if (s) sols[q.questionId] = s;
         } catch {
           // Ignore missing solution
@@ -240,7 +315,7 @@ const WorkspaceApp: React.FC = () => {
   };
 
   const handleStartNextQueuedSet = async () => {
-    if (!firebaseUser || !queuedLiveTest || queuedLiveTest.remainingQuestions.length === 0) return;
+    if (!hasWorkspaceAccess || !queuedLiveTest || queuedLiveTest.remainingQuestions.length === 0) return;
     setLaunchingNextSet(true);
     try {
       const nextBatchRaw = queuedLiveTest.remainingQuestions.slice(0, 100);
@@ -263,26 +338,28 @@ const WorkspaceApp: React.FC = () => {
 
       let serverDeadlineMs = Date.now() + durationMinutes * 60 * 1000;
       let sessionReceipt: string | undefined;
-      try {
-        const signed = await apiRequest<{ deadlineAtMs: number; signature: string }>(
-          '/api/exam/sign-session',
-          {
-            method: 'POST',
-            body: {
-              attemptId: provisionalAttemptId,
-              durationMinutes,
-              questionCount: nextQuestions.length,
-            },
-          }
-        );
-        serverDeadlineMs = signed.deadlineAtMs;
-        sessionReceipt = signed.signature;
-      } catch {
-        // Fallback safely to computed deadline
+      if (!offlineMode.active) {
+        try {
+          const signed = await apiRequest<{ deadlineAtMs: number; signature: string }>(
+            '/api/exam/sign-session',
+            {
+              method: 'POST',
+              body: {
+                attemptId: provisionalAttemptId,
+                durationMinutes,
+                questionCount: nextQuestions.length,
+              },
+            }
+          );
+          serverDeadlineMs = signed.deadlineAtMs;
+          sessionReceipt = signed.signature;
+        } catch {
+          // Fallback safely to computed deadline
+        }
       }
 
       const { quiz, attempt } = await createQuizAndAttempt({
-        userId: firebaseUser.uid,
+        userId: effectiveUserId,
         title: `${queuedLiveTest.baseTitle} (Set ${nextSetIndex} of ${queuedLiveTest.totalSets})`,
         quizType: queuedLiveTest.quizType,
         feedbackMode: queuedLiveTest.feedbackMode,
@@ -300,8 +377,10 @@ const WorkspaceApp: React.FC = () => {
         sessionReceipt,
       });
 
-      window.localStorage.setItem(ACTIVE_ATTEMPT_STORAGE_KEY, attempt.attemptId);
-      setActiveAttemptId(attempt.attemptId);
+      if (!offlineMode.active) {
+        window.localStorage.setItem(ACTIVE_ATTEMPT_STORAGE_KEY, attempt.attemptId);
+      }
+      setActiveAttemptId(offlineMode.active ? null : attempt.attemptId);
       setActiveExam({ quiz, attempt, questions: nextQuestions });
       setQueuedLiveTest(
         stillRemaining.length > 0
@@ -333,23 +412,33 @@ const WorkspaceApp: React.FC = () => {
     );
   }
 
-  // Unauthenticated views
-  if (!firebaseUser) {
+  // Unauthenticated views (unless user launched Offline Fail-Safe Guest Mode)
+  if (!hasWorkspaceAccess) {
     if (authScreen === 'landing') {
       return (
-        <LandingPage onOpenAuth={(mode = 'login') => setAuthScreen(mode)} />
+        <LandingPage
+          onOpenAuth={(mode = 'login') => setAuthScreen(mode)}
+          onEnterOfflineMode={() => {
+            enterOfflineGuestMode();
+            setRoute('dashboard');
+          }}
+        />
       );
     }
     return (
       <AuthView
         initialMode={authScreen === 'signup' ? 'signup' : 'login'}
         onBack={() => setAuthScreen('landing')}
+        onEnterOfflineMode={() => {
+          enterOfflineGuestMode();
+          setRoute('dashboard');
+        }}
       />
     );
   }
 
   // Email verification gate for password sign-ups
-  if (emailVerificationRequired) {
+  if (emailVerificationRequired && firebaseUser) {
     return (
       <div className="min-h-screen bg-[#090711] text-[#F5F3FF] flex items-center justify-center p-6">
         <div className="max-w-md w-full rounded-2xl border border-[#2A1F42] bg-[#151020] p-8 space-y-5 text-center">
@@ -401,13 +490,13 @@ const WorkspaceApp: React.FC = () => {
     );
   }
 
-  // First-time onboarding gate for students
-  if (studentProfile && !studentProfile.completedOnboarding && !isAdmin) {
+  // First-time onboarding gate for students (skipped in Offline Fail-Safe Mode)
+  if (studentProfile && !studentProfile.completedOnboarding && !isAdmin && !offlineMode.active) {
     return (
       <OnboardingView
         subjects={subjects}
         initialSelectedIds={studentProfile.subjectIds || []}
-        userName={userAccount?.displayName || firebaseUser.displayName || 'Student'}
+        userName={effectiveUserName}
         onComplete={async (data) => {
           await completeOnboarding(data);
           await loadWorkspaceData();
@@ -420,9 +509,9 @@ const WorkspaceApp: React.FC = () => {
   if (route === 'exam' && activeExam) {
     return (
       <ExamInterfaceView
-        userId={firebaseUser.uid}
-        isAdmin={isAdmin}
-        adminEmail={firebaseUser.email || ''}
+        userId={effectiveUserId}
+        isAdmin={isAdmin && !offlineMode.active}
+        adminEmail={firebaseUser?.email || ''}
         quiz={activeExam.quiz}
         attempt={activeExam.attempt}
         questions={activeExam.questions}
@@ -473,29 +562,41 @@ const WorkspaceApp: React.FC = () => {
     <AppShell
       activeRoute={route}
       onNavigate={(next) => {
-        if (next === 'admin' && !isAdmin) return;
+        if (next === 'admin' && (!isAdmin || isOfflineGuest)) return;
         setRoute(next);
       }}
-      userName={userAccount?.displayName || firebaseUser.displayName || 'Class XII Student'}
-      userEmail={firebaseUser.email || ''}
-      isAdmin={isAdmin}
+      userName={effectiveUserName}
+      userEmail={effectiveUserEmail}
+      isAdmin={isAdmin && !isOfflineGuest}
+      isOfflineGuest={isOfflineGuest}
+      offlineMode={offlineMode}
+      onToggleOfflineMode={() => {
+        toggleOfflineMode();
+        if (route === 'admin' && !offlineMode.active) {
+          setRoute('dashboard');
+        }
+      }}
       activeAttemptId={activeAttemptId}
       onResumeAttempt={() => {
         if (activeAttemptId) void resumeExamById(activeAttemptId);
       }}
-      onLogout={() => void logout()}
+      onLogout={() => void handleSecureLogout()}
       announcementBanner={appConfig?.announcementBanner}
     >
       {loadingWorkspace && subjects.length === 0 ? (
         <div className="py-20 flex flex-col items-center justify-center gap-3">
           <Loader2 className="w-6 h-6 animate-spin text-[#8B5CF6]" />
-          <p className="text-xs text-[#A79BBF]">Syncing curriculum & progress from Firestore...</p>
+          <p className="text-xs text-[#A79BBF]">
+            {offlineMode.active
+              ? 'Loading 7,108 curated CBSE Class XII questions locally...'
+              : 'Syncing curriculum & progress from Firestore...'}
+          </p>
         </div>
       ) : (
         <>
           {route === 'dashboard' && (
             <DashboardView
-              userName={userAccount?.displayName || firebaseUser.displayName || 'Student'}
+              userName={effectiveUserName}
               subjects={subjects}
               chapters={chapters}
               bankStats={bankStats}
@@ -535,15 +636,19 @@ const WorkspaceApp: React.FC = () => {
 
           {route === 'quiz' && (
             <QuizGeneratorView
-              userId={firebaseUser.uid}
+              userId={effectiveUserId}
               subjects={subjects}
               chapters={chapters}
               initialSubjectId={quizPreset.subjectId}
               initialChapterIds={quizPreset.chapterIds}
               initialMode={quizPreset.mode}
               onStartExam={({ quiz, attempt, questions, inlineSolutions, queuedSets }) => {
-                window.localStorage.setItem(ACTIVE_ATTEMPT_STORAGE_KEY, attempt.attemptId);
-                setActiveAttemptId(attempt.attemptId);
+                if (!offlineMode.active) {
+                  window.localStorage.setItem(ACTIVE_ATTEMPT_STORAGE_KEY, attempt.attemptId);
+                  setActiveAttemptId(attempt.attemptId);
+                } else {
+                  setActiveAttemptId(null);
+                }
                 setQueuedLiveTest(queuedSets ?? null);
                 setActiveExam({ quiz, attempt, questions, inlineSolutions });
                 setRoute('exam');
@@ -553,9 +658,9 @@ const WorkspaceApp: React.FC = () => {
 
           {route === 'results' && reviewBundle && (
             <ResultsView
-              userId={firebaseUser.uid}
-              isAdmin={isAdmin}
-              adminEmail={firebaseUser.email || ''}
+              userId={effectiveUserId}
+              isAdmin={isAdmin && !offlineMode.active}
+              adminEmail={firebaseUser?.email || ''}
               result={reviewBundle.result}
               quiz={reviewBundle.quiz}
               questions={reviewBundle.questions}
@@ -629,7 +734,7 @@ const WorkspaceApp: React.FC = () => {
 
           {route === 'revision' && (
             <RevisionCenterView
-              userId={firebaseUser.uid}
+              userId={effectiveUserId}
               subjects={subjects}
               chapters={chapters}
               mistakes={mistakes}
@@ -640,7 +745,7 @@ const WorkspaceApp: React.FC = () => {
 
           {route === 'planner' && (
             <StudyPlannerView
-              userId={firebaseUser.uid}
+              userId={effectiveUserId}
               subjects={subjects}
               chapters={chapters}
               studentProfile={studentProfile}
@@ -649,16 +754,29 @@ const WorkspaceApp: React.FC = () => {
             />
           )}
 
-          {route === 'admin' && isAdmin && (
-            <AdminConsoleView
-              adminUid={firebaseUser.uid}
-              adminEmail={firebaseUser.email || ''}
-              subjects={subjects}
-              chapters={chapters}
-              bankStats={bankStats}
-              appConfig={appConfig}
-              onRefreshAll={loadWorkspaceData}
-            />
+          {route === 'admin' && isAdmin && firebaseUser && (
+            adminUnlocked ? (
+              <AdminConsoleView
+                adminUid={firebaseUser.uid}
+                adminEmail={firebaseUser.email || ''}
+                subjects={subjects}
+                chapters={chapters}
+                bankStats={bankStats}
+                appConfig={appConfig}
+                onRefreshAll={loadWorkspaceData}
+                onLockAdmin={lockAdminPanel}
+              />
+            ) : (
+              <AdminPasswordGate
+                adminEmail={firebaseUser.email || ''}
+                onUnlocked={(token, expiresAtMs) => {
+                  setAdminSessionToken(token);
+                  setAdminSessionExpiresAt(expiresAtMs);
+                  setAdminUnlocked(true);
+                }}
+                onBackDashboard={() => setRoute('dashboard')}
+              />
+            )
           )}
         </>
       )}

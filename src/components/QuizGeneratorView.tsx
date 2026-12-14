@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 import { apiRequest } from '../lib/apiClient';
 import { normalizeGeminiQuestionCandidate } from '../lib/aiNormalizer';
 import { createQuizAndAttempt, queryQuestions } from '../lib/firestoreService';
@@ -178,6 +179,8 @@ export const QuizGeneratorView: React.FC<QuizGeneratorViewProps> = ({
   initialMode,
   onStartExam,
 }) => {
+  const { offlineMode } = useAuth();
+  const isOffline = offlineMode.active;
   const [selectedMode, setSelectedMode] = useState<QuizMode>(
     (QUIZ_MODES.find((m) => m.id === initialMode)?.id as QuizMode) || 'chapter_practice'
   );
@@ -313,7 +316,7 @@ export const QuizGeneratorView: React.FC<QuizGeneratorViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [subjectId, selectedChapterIds, difficulty, questionType, sourceType]);
+  }, [subjectId, selectedChapterIds, difficulty, questionType, sourceType, isOffline, subjects.length]);
 
   const toggleChapter = (cid: string) => {
     setSelectedChapterIds((prev) =>
@@ -345,25 +348,27 @@ export const QuizGeneratorView: React.FC<QuizGeneratorViewProps> = ({
     const totalMarks = processedQuestions.reduce((sum, q) => sum + (q.marks || 1), 0);
     const provisionalAttemptId = generateStableId('att');
 
-    // Request server-signed HMAC deadline receipt
+    // Request server-signed HMAC deadline receipt when in Cloud Mode
     let serverDeadlineMs = Date.now() + safeDuration * 60 * 1000;
     let sessionReceipt: string | undefined;
-    try {
-      const signed = await apiRequest<{
-        deadlineAtMs: number;
-        signature: string;
-      }>('/api/exam/sign-session', {
-        method: 'POST',
-        body: {
-          attemptId: provisionalAttemptId,
-          durationMinutes: safeDuration,
-          questionCount: processedQuestions.length,
-        },
-      });
-      serverDeadlineMs = signed.deadlineAtMs;
-      sessionReceipt = signed.signature;
-    } catch {
-      // Fallback safely to computed deadline if offline/preview sign skipped
+    if (!isOffline) {
+      try {
+        const signed = await apiRequest<{
+          deadlineAtMs: number;
+          signature: string;
+        }>('/api/exam/sign-session', {
+          method: 'POST',
+          body: {
+            attemptId: provisionalAttemptId,
+            durationMinutes: safeDuration,
+            questionCount: processedQuestions.length,
+          },
+        });
+        serverDeadlineMs = signed.deadlineAtMs;
+        sessionReceipt = signed.signature;
+      } catch {
+        // Fallback safely to computed deadline if offline/preview sign skipped
+      }
     }
 
     const { quiz, attempt } = await createQuizAndAttempt({
@@ -948,7 +953,9 @@ export const QuizGeneratorView: React.FC<QuizGeneratorViewProps> = ({
               )}
               <div className="text-[11px] text-[#7C6E99] flex items-center gap-1.5">
                 <Clock className="w-3 h-3" />
-                Server-signed countdown · Autosaved to Firestore
+                {isOffline
+                  ? 'Offline local countdown · Resets on page reload'
+                  : 'Server-signed countdown · Autosaved to Firestore'}
               </div>
             </div>
 
@@ -972,23 +979,26 @@ export const QuizGeneratorView: React.FC<QuizGeneratorViewProps> = ({
               <button
                 type="button"
                 onClick={handleGenerateAiPractice}
-                disabled={launching || generatingAi}
-                className="w-full btn-secondary rounded-xl py-3 text-xs font-semibold flex items-center justify-center gap-2 text-[#C4B5FD]"
+                disabled={launching || generatingAi || isOffline}
+                className="w-full btn-secondary rounded-xl py-3 text-xs font-semibold flex items-center justify-center gap-2 text-[#C4B5FD] disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {generatingAi ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
                   <Sparkles className="w-4 h-4 text-[#8B5CF6]" />
                 )}
-                Generate Fresh AI Practice Set (Gemini)
+                {isOffline
+                  ? 'AI Practice Generator Paused (Offline Mode)'
+                  : 'Generate Fresh AI Practice Set (Gemini)'}
               </button>
             </div>
 
             <div className="text-[11px] text-[#7C6E99] leading-relaxed flex items-start gap-2">
               <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#8B5CF6]" />
               <span>
-                AI practice items are clearly labeled as AI-generated and never presented as official
-                past-year CBSE board papers.
+                {isOffline
+                  ? 'Offline Fail-Safe Mode serves all 7,108 verified NCERT & HOTS questions locally without needing cloud database quota or AI.'
+                  : 'AI practice items are clearly labeled as AI-generated and never presented as official past-year CBSE board papers.'}
               </span>
             </div>
           </div>

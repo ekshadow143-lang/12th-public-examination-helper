@@ -7,15 +7,21 @@ import {
   Loader2,
   Mail,
   ShieldAlert,
+  WifiOff,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 
 interface AuthViewProps {
   initialMode?: 'login' | 'signup';
   onBack: () => void;
+  onEnterOfflineMode?: () => void;
 }
 
-export const AuthView: React.FC<AuthViewProps> = ({ initialMode = 'login', onBack }) => {
+export const AuthView: React.FC<AuthViewProps> = ({
+  initialMode = 'login',
+  onBack,
+  onEnterOfflineMode,
+}) => {
   const { signInWithGoogle, signInWithEmail, signUpWithEmail, sendPasswordReset } = useAuth();
   const [mode, setMode] = useState<'login' | 'signup' | 'reset'>(initialMode);
   const [displayName, setDisplayName] = useState('');
@@ -220,6 +226,22 @@ export const AuthView: React.FC<AuthViewProps> = ({ initialMode = 'login', onBac
                 : 'Send Reset Link'}
             </button>
           </form>
+
+          {onEnterOfflineMode && (
+            <div className="pt-1 space-y-2">
+              <button
+                type="button"
+                onClick={onEnterOfflineMode}
+                className="w-full rounded-xl py-2.5 px-4 text-xs font-semibold border border-[#8B5CF6]/45 bg-[#1D1630] text-[#E9D5FF] hover:border-[#8B5CF6] transition-colors flex items-center justify-center gap-2"
+              >
+                <WifiOff className="w-3.5 h-3.5 text-[#C4B5FD]" />
+                Continue in Offline Mode (All 7,108 MCQs · No Cloud Needed)
+              </button>
+              <p className="text-[11px] text-[#7C6E99] text-center">
+                Fail-safe local mode — every non-AI quiz &amp; study tool works immediately; reloading starts fresh.
+              </p>
+            </div>
+          )}
 
           <div className="pt-2 border-t border-[#2A1F42]/80 text-center text-xs text-[#A79BBF]">
             {mode === 'login' ? (

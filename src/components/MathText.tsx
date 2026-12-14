@@ -68,6 +68,8 @@ export const MathText: React.FC<MathTextProps> = ({ text, className = '' }) => {
             throwOnError: false,
             strict: false,
             trust: false,
+            maxExpand: 100,
+            maxSize: 20,
           });
           return displayMode ? (
             <span

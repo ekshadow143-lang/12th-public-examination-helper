@@ -12,6 +12,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 
 export const PRIMARY_ADMIN_EMAIL = 'ekshadow143@gmail.com';
+export const PRIMARY_ADMIN_EMAILS = ['ekshadow143@gmail.com', 'devilgammeryt123@gmail.com'] as const;
 
 interface AppletFirebaseConfig {
   projectId?: string;
@@ -168,10 +169,13 @@ export async function verifyBearerToken(
 }
 
 export async function isVerifiedAdmin(user: VerifiedRequestUser): Promise<boolean> {
-  if (user.email === PRIMARY_ADMIN_EMAIL && user.emailVerified) {
+  if (
+    user.emailVerified &&
+    PRIMARY_ADMIN_EMAILS.some((e) => e.toLowerCase() === user.email.toLowerCase())
+  ) {
     return true;
   }
-  if (user.token.admin === true || user.token.role === 'admin') {
+  if (user.emailVerified && (user.token.admin === true || user.token.role === 'admin')) {
     return true;
   }
 
@@ -327,4 +331,8 @@ export function checkRateLimit(
     remaining: Math.max(0, maxRequests - existing.length),
     retryAfterSec: 0,
   };
+}
+
+export function clearRateLimit(bucketKey: string): void {
+  rateBuckets.delete(bucketKey);
 }

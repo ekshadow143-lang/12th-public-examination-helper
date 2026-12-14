@@ -11,6 +11,7 @@ import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import appletConfig from '../../firebase-applet-config.json';
 
 export const PRIMARY_ADMIN_EMAIL = 'ekshadow143@gmail.com';
+export const PRIMARY_ADMIN_EMAILS = ['ekshadow143@gmail.com', 'devilgammeryt123@gmail.com'] as const;
 
 export interface FirebaseRuntimeConfig {
   apiKey: string;
@@ -68,7 +69,9 @@ if (typeof window !== 'undefined' && firebaseConfig.recaptchaSiteKey && !appChec
 }
 
 export function isPrimaryAdminEmail(email?: string | null): boolean {
-  return Boolean(email && email.toLowerCase() === PRIMARY_ADMIN_EMAIL.toLowerCase());
+  if (!email) return false;
+  const lower = email.toLowerCase();
+  return PRIMARY_ADMIN_EMAILS.some((e) => e.toLowerCase() === lower);
 }
 
 export enum OperationType {

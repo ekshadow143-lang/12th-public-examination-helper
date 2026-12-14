@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   Sparkles,
   Target,
+  WifiOff,
 } from 'lucide-react';
 import heroDeskImg from '../assets/images/hero_study_desk_1797181333051.jpg';
 import scienceLabImg from '../assets/images/visual_science_lab_1797181335360.jpg';
@@ -17,6 +18,7 @@ import examFocusImg from '../assets/images/visual_exam_focus_1797181333476.jpg';
 
 interface LandingPageProps {
   onOpenAuth: (initialMode?: 'login' | 'signup') => void;
+  onEnterOfflineMode?: () => void;
 }
 
 const PROVISIONAL_SUBJECTS = [
@@ -89,7 +91,7 @@ const QUIZ_MODES_HIGHLIGHT = [
   },
 ];
 
-export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
+export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth, onEnterOfflineMode }) => {
   return (
     <div className="min-h-screen bg-[#090711] text-[#F5F3FF] selection:bg-[#8B5CF6]/30 selection:text-[#F5F3FF]">
       {/* Fixed 3-Zone Top Navigation */}
@@ -157,7 +159,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
               active-recall flashcards, and chapter-level weakness analytics inside one distraction-free workspace.
             </p>
 
-            <div className="flex flex-wrap items-center gap-4 pt-2">
+            <div className="flex flex-wrap items-center gap-3.5 pt-2">
               <button
                 type="button"
                 onClick={() => onOpenAuth('signup')}
@@ -169,10 +171,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
               <button
                 type="button"
                 onClick={() => onOpenAuth('login')}
-                className="btn-secondary rounded-xl px-6 py-3.5 text-sm font-semibold"
+                className="btn-secondary rounded-xl px-5 py-3.5 text-sm font-semibold"
               >
-                Sign In to Workspace
+                Sign In
               </button>
+              {onEnterOfflineMode && (
+                <button
+                  type="button"
+                  onClick={onEnterOfflineMode}
+                  className="rounded-xl px-5 py-3.5 text-sm font-semibold border border-[#8B5CF6]/45 bg-[#1D1630] text-[#E9D5FF] hover:border-[#8B5CF6] transition-colors inline-flex items-center gap-2"
+                >
+                  <WifiOff className="w-4 h-4 text-[#C4B5FD]" />
+                  Offline Mode (7,108 MCQs)
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-3 gap-6 pt-6 border-t border-[#2A1F42]/80 max-w-lg">
@@ -376,14 +388,26 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                 Sign in with Google or email to personalize your subject combination and study target.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onOpenAuth('signup')}
-              className="btn-primary rounded-xl px-6 py-3.5 text-sm font-semibold inline-flex items-center gap-2 shrink-0"
-            >
-              Open Student Workspace
-              <ArrowRight className="w-4 h-4" />
-            </button>
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              {onEnterOfflineMode && (
+                <button
+                  type="button"
+                  onClick={onEnterOfflineMode}
+                  className="btn-secondary rounded-xl px-5 py-3.5 text-sm font-semibold inline-flex items-center gap-2 text-[#C4B5FD]"
+                >
+                  <WifiOff className="w-4 h-4" />
+                  Launch Offline Mode
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onOpenAuth('signup')}
+                className="btn-primary rounded-xl px-6 py-3.5 text-sm font-semibold inline-flex items-center gap-2"
+              >
+                Open Student Workspace
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
       </section>

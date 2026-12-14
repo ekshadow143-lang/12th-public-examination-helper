@@ -17,6 +17,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { useAuth } from '../contexts/AuthContext';
 import { apiRequest } from '../lib/apiClient';
 import type {
   Chapter,
@@ -67,6 +68,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   mistakes,
   onDrillChapter,
 }) => {
+  const { offlineMode } = useAuth();
+  const isOffline = offlineMode.active;
   const [filterSubjectId, setFilterSubjectId] = useState<string>('all');
   const [diagnosis, setDiagnosis] = useState<WeaknessDiagnosis | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
@@ -170,15 +173,15 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         <button
           type="button"
           onClick={() => void handleRunAiAnalysis()}
-          disabled={analyzing}
-          className="btn-primary rounded-xl px-5 py-2.5 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 shrink-0"
+          disabled={analyzing || isOffline}
+          className="btn-primary rounded-xl px-5 py-2.5 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {analyzing ? (
             <Loader2 className="w-4 h-4 animate-spin" />
           ) : (
             <Sparkles className="w-4 h-4" />
           )}
-          Run Gemini Weakness Diagnosis
+          {isOffline ? 'AI Diagnosis Paused (Offline Mode)' : 'Run Gemini Weakness Diagnosis'}
         </button>
       </div>
 

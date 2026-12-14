@@ -3,6 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { SEED_CHAPTERS, SEED_QUESTIONS, SEED_SUBJECTS } from '../src/lib/seedData.ts';
 import {
+  issueAdminSessionToken,
+  verifyAdminPassword,
+  verifyAdminSessionToken,
+} from '../server/adminAuth.ts';
+import {
   computeFastHash,
   extractTokenSignature,
   isValidId,
@@ -11,6 +16,26 @@ import {
   scoreObjectiveAnswer,
   validateGeneratedQuestion,
 } from '../src/lib/validation.ts';
+import {
+  disableOfflineMode,
+  enableOfflineMode,
+  isCloudUnavailableError,
+  isOfflineMode,
+  offlineAutosaveAttemptAnswer,
+  offlineCreateQuizAndAttempt,
+  offlineCreateStudyPlanWithTasks,
+  offlineGetActiveStudyPlan,
+  offlineGetChapters,
+  offlineGetFlashcardsAndProgress,
+  offlineGetQuestionBankStats,
+  offlineGetQuestionSolution,
+  offlineGetQuestionsByIds,
+  offlineGetStudentDashboardData,
+  offlineGetSubjects,
+  offlineQueryQuestions,
+  offlineSubmitQuizAttemptAndRecordAnalytics,
+  offlineToggleBookmark,
+} from '../src/lib/offlineStore.ts';
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -233,6 +258,8 @@ test('Vercel serverless API endpoints and deployment configs exist', () => {
     'firestore.rules',
     'storage.rules',
     'api/health.ts',
+    'api/admin/unlock.ts',
+    'api/admin/verify-session.ts',
     'api/admin/system-health.ts',
     'api/exam/sign-session.ts',
     'api/ai/generate-questions.ts',
@@ -247,4 +274,135 @@ test('Vercel serverless API endpoints and deployment configs exist', () => {
   }
 });
 
+test('Admin panel password uses salted scrypt hashing and uid-bound HMAC vault sessions', () => {
+  const adminAuthPath = path.join(process.cwd(), 'server', 'adminAuth.ts');
+  const source = fs.readFileSync(adminAuthPath, 'utf8');
+  assert.doesNotMatch(source, /['"]friend['"]/, 'Plaintext admin password must never appear in server/adminAuth.ts');
+  assert.match(source, /scrypt\$[0-9a-f]{32}\$[0-9a-f]{128}/i, 'Expected salted scrypt hash in server/adminAuth.ts');
+
+  assert.equal(verifyAdminPassword('friend'), true);
+  assert.equal(verifyAdminPassword('Friend'), false);
+  assert.equal(verifyAdminPassword('wrong-pass'), false);
+  assert.equal(verifyAdminPassword(''), false);
+
+  const secret = 'test-signing-secret-0123456789abcdef';
+  const issued = issueAdminSessionToken('uid_admin_1', secret);
+  assert.equal(verifyAdminSessionToken(issued.token, 'uid_admin_1', secret).valid, true);
+  assert.equal(verifyAdminSessionToken(issued.token, 'uid_other_user', secret).valid, false);
+  assert.equal(verifyAdminSessionToken(`${issued.token}tamper`, 'uid_admin_1', secret).valid, false);
+});
+
+test('Offline Fail-Safe Engine serves all 6 subjects, 55 chapters, 7,108 MCQs, solutions, and full non-AI study workflow', () => {
+  assert.equal(isCloudUnavailableError(new Error('FirebaseError: resource-exhausted quota exceeded')), true);
+  assert.equal(isCloudUnavailableError(new Error('Failed to get document because the client is offline.')), true);
+
+  enableOfflineMode('quota_or_network_fallback');
+  assert.equal(isOfflineMode(), true);
+
+  const subjects = offlineGetSubjects();
+  assert.equal(subjects.length, 6, 'Offline bank must expose all 6 CBSE subjects');
+
+  const chapters = offlineGetChapters();
+  assert.equal(chapters.length, 55, 'Offline bank must expose all 55 chapters');
+
+  const stats = offlineGetQuestionBankStats();
+  const totalFromStats = stats
+    .filter((s) => s.scope === 'subject')
+    .reduce((sum, s) => sum + s.totalQuestions, 0);
+  assert.ok(totalFromStats >= 7000, `Expected >= 7,000 offline stats total, got ${totalFromStats}`);
+
+  const mathQs = offlineQueryQuestions({ subjectId: 'sub_maths_041', pageSize: 2500 });
+  assert.ok(mathQs.length >= 2000, `Expected >= 2,000 offline Maths MCQs, got ${mathQs.length}`);
+
+  const sampleIds = mathQs.slice(0, 5).map((q) => q.questionId);
+  const fetchedById = offlineGetQuestionsByIds(sampleIds);
+  assert.equal(fetchedById.length, 5);
+
+  const sol = offlineGetQuestionSolution(sampleIds[0]);
+  assert.ok(sol && sol.correctAnswer && sol.explanation, 'Offline solution must be available for every seeded question');
+
+  const { quiz, attempt } = offlineCreateQuizAndAttempt({
+    userId: 'offline_student',
+    title: 'Offline Maths Drill',
+    quizType: 'chapter_practice',
+    feedbackMode: 'immediate',
+    subjectId: 'sub_maths_041',
+    academicSessionId: '2026_27',
+    chapterIds: [mathQs[0].chapterId],
+    questionIds: sampleIds,
+    durationMinutes: 10,
+    totalMarks: 5,
+    serverDeadlineMs: Date.now() + 600_000,
+  });
+
+  offlineAutosaveAttemptAnswer(
+    attempt.attemptId,
+    'offline_student',
+    sampleIds[0],
+    sol.correctAnswer,
+    [sol.correctAnswer],
+    false,
+    [sampleIds[0]],
+    [],
+    30
+  );
+
+  const result = offlineSubmitQuizAttemptAndRecordAnalytics({
+    attempt,
+    quiz,
+    submissionStatus: 'submitted',
+    answeredQuestionIds: [sampleIds[0]],
+    markedForReview: [],
+    score: 1,
+    maximumScore: 5,
+    accuracy: 100,
+    timeSpent: 30,
+    correctCount: 1,
+    incorrectCount: 0,
+    skippedCount: 4,
+    chapterBreakdown: [
+      {
+        chapterId: mathQs[0].chapterId,
+        chapterName: mathQs[0].chapterName || 'Chapter 1',
+        total: 5,
+        correct: 1,
+        accuracy: 20,
+      },
+    ],
+    improvementSuggestions: ['Practice more examples'],
+    suspiciousActivitySummary: attempt.suspiciousActivitySummary,
+    mistakesToLog: [],
+  });
+  assert.equal(result.score, 1);
+
+  const bookmarked = offlineToggleBookmark('offline_student', sampleIds[0], 'sub_maths_041', mathQs[0].chapterId);
+  assert.equal(bookmarked, true);
+
+  const fcBundle = offlineGetFlashcardsAndProgress();
+  assert.ok(fcBundle.flashcards.length > 0, 'Offline flashcards must be available');
+
+  offlineCreateStudyPlanWithTasks('offline_student', '2026_27', '2027-02-15', 120, ['sub_maths_041'], [
+    {
+      subjectId: 'sub_maths_041',
+      chapterId: mathQs[0].chapterId,
+      taskType: 'ncert_practice',
+      taskName: 'Revise Relations and Functions',
+      scheduledDate: '2026-12-14',
+      estimatedDuration: 45,
+      completionStatus: 'pending',
+    },
+  ]);
+  const planBundle = offlineGetActiveStudyPlan();
+  assert.ok(planBundle.plan && planBundle.tasks.length === 1);
+
+  const dash = offlineGetStudentDashboardData();
+  assert.equal(dash.results.length, 1);
+  assert.equal(dash.bookmarks.length, 1);
+  assert.equal(dash.tasks.length, 1);
+
+  disableOfflineMode();
+  assert.equal(isOfflineMode(), false);
+});
+
 console.log(`\nAll ${passed} CBSE Class XII platform verification checks passed.`);
+

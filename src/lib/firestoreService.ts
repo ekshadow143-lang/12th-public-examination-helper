@@ -17,6 +17,34 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
+  enableOfflineMode,
+  isCloudUnavailableError,
+  isOfflineMode,
+  offlineAutosaveAttemptAnswer,
+  offlineCreateQuizAndAttempt,
+  offlineCreateStudyPlanWithTasks,
+  offlineDeleteStudyTask,
+  offlineGetAcademicSessions,
+  offlineGetActiveStudyPlan,
+  offlineGetAppConfig,
+  offlineGetChapters,
+  offlineGetFlashcardsAndProgress,
+  offlineGetQuestionBankStats,
+  offlineGetQuestionSolution,
+  offlineGetQuestionsByIds,
+  offlineGetQuizAndAttempt,
+  offlineGetStudentDashboardData,
+  offlineGetSubjects,
+  offlineGetTextbooks,
+  offlineGetUnits,
+  offlineQueryQuestions,
+  offlineRecordFlashcardReview,
+  offlineSubmitQuizAttemptAndRecordAnalytics,
+  offlineToggleBookmark,
+  offlineUpdateMistakeEntry,
+  offlineUpdateStudyTaskStatus,
+} from './offlineStore';
+import {
   clampString,
   computeFastHash,
   extractTokenSignature,
@@ -78,19 +106,33 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
 // ==================== GLOBAL & CURRICULUM READS ====================
 
 export async function getAppConfig(): Promise<AppConfig | null> {
+  if (isOfflineMode()) return offlineGetAppConfig();
   try {
     const snap = await getDoc(doc(db, 'appConfig', 'global'));
     return snap.exists() ? (snap.data() as AppConfig) : null;
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineGetAppConfig();
+    }
     handleFirestoreError(err, OperationType.GET, 'appConfig/global');
   }
 }
 
 export async function getAcademicSessions(): Promise<AcademicSession[]> {
+  if (isOfflineMode()) return offlineGetAcademicSessions();
   try {
     const snap = await getDocs(query(collection(db, 'academicSessions'), limit(20)));
-    return snap.docs.map((d) => d.data() as AcademicSession);
+    const list = snap.docs.map((d) => d.data() as AcademicSession);
+    if (list.length === 0) {
+      return offlineGetAcademicSessions();
+    }
+    return list;
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineGetAcademicSessions();
+    }
     handleFirestoreError(err, OperationType.LIST, 'academicSessions');
   }
 }
@@ -105,6 +147,7 @@ const CANONICAL_SUBJECT_IDS = new Set([
 ]);
 
 export async function getSubjects(sessionId = '2026_27', includeInactive = false): Promise<Subject[]> {
+  if (isOfflineMode()) return offlineGetSubjects();
   try {
     const constraints: QueryConstraint[] = [where('academicSessionId', '==', sessionId)];
     if (!includeInactive) {
@@ -113,6 +156,12 @@ export async function getSubjects(sessionId = '2026_27', includeInactive = false
     constraints.push(limit(50));
     const snap = await getDocs(query(collection(db, 'subjects'), ...constraints));
     const raw = snap.docs.map((d) => d.data() as Subject);
+
+    // Fail-safe: if cloud returns zero subjects for a student view, activate offline bank automatically
+    if (raw.length === 0 && !includeInactive) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineGetSubjects();
+    }
 
     // Deduplicate any legacy duplicate subject docs sharing the same subjectCode,
     // preferring the canonical seeded subjectId (e.g., sub_maths_041 over stale duplicates).
@@ -131,25 +180,36 @@ export async function getSubjects(sessionId = '2026_27', includeInactive = false
       (a, b) => (a.displayOrder ?? 99) - (b.displayOrder ?? 99)
     );
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineGetSubjects();
+    }
     handleFirestoreError(err, OperationType.LIST, 'subjects');
   }
 }
 
 export async function getUnits(subjectId: string, includeInactive = false): Promise<Unit[]> {
+  if (isOfflineMode()) return offlineGetUnits(subjectId);
   try {
     const constraints: QueryConstraint[] = [where('subjectId', '==', subjectId)];
     if (!includeInactive) constraints.push(where('isActive', '==', true));
     constraints.push(limit(50));
     const snap = await getDocs(query(collection(db, 'units'), ...constraints));
-    return snap.docs
+    const list = snap.docs
       .map((d) => d.data() as Unit)
       .sort((a, b) => a.displayOrder - b.displayOrder);
+    return list.length === 0 && !includeInactive ? offlineGetUnits(subjectId) : list;
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineGetUnits(subjectId);
+    }
     handleFirestoreError(err, OperationType.LIST, 'units');
   }
 }
 
 export async function getTextbooks(subjectId: string): Promise<Textbook[]> {
+  if (isOfflineMode()) return offlineGetTextbooks(subjectId);
   try {
     const snap = await getDocs(
       query(
@@ -159,10 +219,15 @@ export async function getTextbooks(subjectId: string): Promise<Textbook[]> {
         limit(20)
       )
     );
-    return snap.docs
+    const list = snap.docs
       .map((d) => d.data() as Textbook)
       .sort((a, b) => a.displayOrder - b.displayOrder);
+    return list.length === 0 ? offlineGetTextbooks(subjectId) : list;
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineGetTextbooks(subjectId);
+    }
     handleFirestoreError(err, OperationType.LIST, 'textbooks');
   }
 }
@@ -172,21 +237,32 @@ export async function getChapters(
   sessionId = '2026_27',
   includeInactive = false
 ): Promise<Chapter[]> {
+  if (isOfflineMode()) return offlineGetChapters(subjectId);
   try {
     const constraints: QueryConstraint[] = [where('academicSessionId', '==', sessionId)];
     if (subjectId) constraints.push(where('subjectId', '==', subjectId));
     if (!includeInactive) constraints.push(where('isActive', '==', true));
     constraints.push(limit(200));
     const snap = await getDocs(query(collection(db, 'chapters'), ...constraints));
-    return snap.docs
+    const list = snap.docs
       .map((d) => d.data() as Chapter)
       .sort((a, b) => a.displayOrder - b.displayOrder);
+    if (list.length === 0 && !includeInactive) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineGetChapters(subjectId);
+    }
+    return list;
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineGetChapters(subjectId);
+    }
     handleFirestoreError(err, OperationType.LIST, 'chapters');
   }
 }
 
 export async function getTopics(chapterId: string, includeInactive = false): Promise<Topic[]> {
+  if (isOfflineMode()) return [];
   try {
     const constraints: QueryConstraint[] = [where('chapterId', '==', chapterId)];
     if (!includeInactive) constraints.push(where('isActive', '==', true));
@@ -196,11 +272,16 @@ export async function getTopics(chapterId: string, includeInactive = false): Pro
       .map((d) => d.data() as Topic)
       .sort((a, b) => a.displayOrder - b.displayOrder);
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return [];
+    }
     handleFirestoreError(err, OperationType.LIST, 'topics');
   }
 }
 
 export async function getQuestionBankStats(subjectId?: string): Promise<QuestionBankStat[]> {
+  if (isOfflineMode()) return offlineGetQuestionBankStats(subjectId);
   try {
     const constraints: QueryConstraint[] = [];
     if (subjectId) {
@@ -208,13 +289,23 @@ export async function getQuestionBankStats(subjectId?: string): Promise<Question
     }
     constraints.push(where('totalQuestions', '>=', 0), limit(300));
     const snap = await getDocs(query(collection(db, 'questionBankStats'), ...constraints));
-    return snap.docs.map((d) => d.data() as QuestionBankStat);
+    const stats = snap.docs.map((d) => d.data() as QuestionBankStat);
+    if (stats.length === 0) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineGetQuestionBankStats(subjectId);
+    }
+    return stats;
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineGetQuestionBankStats(subjectId);
+    }
     handleFirestoreError(err, OperationType.LIST, 'questionBankStats');
   }
 }
 
 export async function getSharedMaterials(subjectId: string): Promise<SharedMaterial[]> {
+  if (isOfflineMode()) return [];
   try {
     const snap = await getDocs(
       query(
@@ -226,6 +317,10 @@ export async function getSharedMaterials(subjectId: string): Promise<SharedMater
     );
     return snap.docs.map((d) => d.data() as SharedMaterial);
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return [];
+    }
     handleFirestoreError(err, OperationType.LIST, 'sharedMaterials');
   }
 }
@@ -245,6 +340,7 @@ export interface QuestionQueryFilters {
 }
 
 export async function queryQuestions(filters: QuestionQueryFilters): Promise<Question[]> {
+  if (isOfflineMode()) return offlineQueryQuestions(filters);
   try {
     const constraints: QueryConstraint[] = [];
     if (filters.subjectId) {
@@ -262,6 +358,15 @@ export async function queryQuestions(filters: QuestionQueryFilters): Promise<Que
 
     const snap = await getDocs(query(collection(db, 'questions'), ...constraints));
     let items = snap.docs.map((d) => d.data() as Question);
+
+    // If cloud returned zero questions for a student query, transparently serve from built-in bank
+    if (items.length === 0 && !filters.includeUnpublished) {
+      const localMatches = offlineQueryQuestions(filters);
+      if (localMatches.length > 0) {
+        enableOfflineMode('quota_or_network_fallback');
+        return localMatches;
+      }
+    }
 
     if (filters.chapterIds && filters.chapterIds.length > 1) {
       const set = new Set(filters.chapterIds);
@@ -281,23 +386,37 @@ export async function queryQuestions(filters: QuestionQueryFilters): Promise<Que
     }
     return items;
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineQueryQuestions(filters);
+    }
     handleFirestoreError(err, OperationType.LIST, 'questions');
   }
 }
 
 export async function getQuestionsByIds(questionIds: string[]): Promise<Question[]> {
   if (questionIds.length === 0) return [];
+  if (isOfflineMode()) return offlineGetQuestionsByIds(questionIds);
   try {
     const docs = await Promise.all(
       questionIds.slice(0, 100).map((qid) => getDoc(doc(db, 'questions', qid)))
     );
-    return docs.filter((d) => d.exists()).map((d) => d.data() as Question);
+    const found = docs.filter((d) => d.exists()).map((d) => d.data() as Question);
+    if (found.length === 0) {
+      return offlineGetQuestionsByIds(questionIds);
+    }
+    return found;
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineGetQuestionsByIds(questionIds);
+    }
     handleFirestoreError(err, OperationType.GET, 'questions');
   }
 }
 
 export async function getPapers(subjectId?: string, includeDrafts = false): Promise<Paper[]> {
+  if (isOfflineMode()) return [];
   try {
     const constraints: QueryConstraint[] = [];
     if (subjectId) constraints.push(where('subjectId', '==', subjectId));
@@ -306,11 +425,16 @@ export async function getPapers(subjectId?: string, includeDrafts = false): Prom
     const snap = await getDocs(query(collection(db, 'papers'), ...constraints));
     return snap.docs.map((d) => d.data() as Paper);
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return [];
+    }
     handleFirestoreError(err, OperationType.LIST, 'papers');
   }
 }
 
 export async function getResources(subjectId?: string): Promise<Resource[]> {
+  if (isOfflineMode()) return [];
   try {
     const constraints: QueryConstraint[] = [where('verificationStatus', '==', 'verified')];
     if (subjectId) constraints.push(where('subjectId', '==', subjectId));
@@ -318,6 +442,10 @@ export async function getResources(subjectId?: string): Promise<Resource[]> {
     const snap = await getDocs(query(collection(db, 'resources'), ...constraints));
     return snap.docs.map((d) => d.data() as Resource);
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return [];
+    }
     handleFirestoreError(err, OperationType.LIST, 'resources');
   }
 }
@@ -329,6 +457,7 @@ export async function unlockQuestionSolution(
   questionId: string,
   attemptId: string
 ): Promise<QuestionSolution | null> {
+  if (isOfflineMode()) return offlineGetQuestionSolution(questionId);
   const unlockRef = doc(db, 'users', userId, 'unlockedQuestions', questionId);
   try {
     const existingUnlock = await getDoc(unlockRef);
@@ -340,8 +469,14 @@ export async function unlockQuestionSolution(
       });
     }
     const solSnap = await getDoc(doc(db, 'questionSolutions', questionId));
-    return solSnap.exists() ? (solSnap.data() as QuestionSolution) : null;
+    return solSnap.exists()
+      ? (solSnap.data() as QuestionSolution)
+      : offlineGetQuestionSolution(questionId);
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineGetQuestionSolution(questionId);
+    }
     handleFirestoreError(err, OperationType.GET, `questionSolutions/${questionId}`);
   }
 }
@@ -381,6 +516,9 @@ export async function createQuizAndAttempt(input: StartQuizInput): Promise<{
   quiz: Quiz;
   attempt: QuizAttempt;
 }> {
+  if (isOfflineMode()) {
+    return offlineCreateQuizAndAttempt(input);
+  }
   const quizId = generateStableId('quiz');
   const attemptId = generateStableId('att');
   const nowTs = serverTimestamp();
@@ -455,6 +593,10 @@ export async function createQuizAndAttempt(input: StartQuizInput): Promise<{
       attempt: attemptSnap.data() as QuizAttempt,
     };
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineCreateQuizAndAttempt(input);
+    }
     handleFirestoreError(err, OperationType.CREATE, `quizAttempts/${attemptId}`);
   }
 }
@@ -464,6 +606,9 @@ export async function getQuizAndAttempt(attemptId: string): Promise<{
   quiz: Quiz;
   answers: Record<string, QuizAttemptAnswer>;
 } | null> {
+  if (isOfflineMode() || attemptId.startsWith('oatt_')) {
+    return offlineGetQuizAndAttempt(attemptId);
+  }
   try {
     const attemptSnap = await getDoc(doc(db, 'quizAttempts', attemptId));
     if (!attemptSnap.exists()) return null;
@@ -482,6 +627,10 @@ export async function getQuizAndAttempt(attemptId: string): Promise<{
     }
     return { attempt, quiz, answers };
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineGetQuizAndAttempt(attemptId);
+    }
     handleFirestoreError(err, OperationType.GET, `quizAttempts/${attemptId}`);
   }
 }
@@ -497,6 +646,20 @@ export async function autosaveAttemptAnswer(
   markedList: string[],
   timeSpentSeconds: number
 ): Promise<void> {
+  if (isOfflineMode() || attemptId.startsWith('oatt_')) {
+    offlineAutosaveAttemptAnswer(
+      attemptId,
+      userId,
+      questionId,
+      selectedAnswer,
+      selectedOptions,
+      markedForReview,
+      answeredQuestionIds,
+      markedList,
+      timeSpentSeconds
+    );
+    return;
+  }
   try {
     const batch = writeBatch(db);
     batch.set(
@@ -519,6 +682,21 @@ export async function autosaveAttemptAnswer(
     });
     await batch.commit();
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      offlineAutosaveAttemptAnswer(
+        attemptId,
+        userId,
+        questionId,
+        selectedAnswer,
+        selectedOptions,
+        markedForReview,
+        answeredQuestionIds,
+        markedList,
+        timeSpentSeconds
+      );
+      return;
+    }
     handleFirestoreError(err, OperationType.UPDATE, `quizAttempts/${attemptId}/answers/${questionId}`);
   }
 }
@@ -530,6 +708,7 @@ export async function logExaminationActivity(
   severity: ExaminationActivity['severity'],
   metadata?: Record<string, unknown>
 ): Promise<void> {
+  if (isOfflineMode() || examinationId.startsWith('oatt_')) return;
   const activityId = generateStableId('act');
   try {
     await setDoc(
@@ -576,6 +755,9 @@ export interface SubmitQuizPayload {
 export async function submitQuizAttemptAndRecordAnalytics(
   payload: SubmitQuizPayload
 ): Promise<QuizResult> {
+  if (isOfflineMode() || payload.attempt.attemptId.startsWith('oatt_')) {
+    return offlineSubmitQuizAttemptAndRecordAnalytics(payload);
+  }
   const { attempt, quiz } = payload;
   const resultId = generateStableId('res');
   const clampedMax = Math.max(1, payload.maximumScore);
@@ -708,6 +890,10 @@ export async function submitQuizAttemptAndRecordAnalytics(
     const resSnap = await getDoc(doc(db, 'quizResults', resultId));
     return resSnap.data() as QuizResult;
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineSubmitQuizAttemptAndRecordAnalytics(payload);
+    }
     handleFirestoreError(err, OperationType.WRITE, `quizAttempts/${attempt.attemptId}`);
   }
 }
@@ -749,6 +935,7 @@ export async function getStudentDashboardData(userId: string): Promise<{
   bookmarks: Bookmark[];
   tasks: StudyTask[];
 }> {
+  if (isOfflineMode()) return offlineGetStudentDashboardData();
   try {
     const [resSnap, attSnap, spSnap, cpSnap, msSnap, bmSnap, taskSnap] = await Promise.all([
       getDocs(query(collection(db, 'quizResults'), where('userId', '==', userId), limit(40))),
@@ -787,6 +974,10 @@ export async function getStudentDashboardData(userId: string): Promise<{
         .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate)),
     };
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineGetStudentDashboardData();
+    }
     handleFirestoreError(err, OperationType.LIST, 'student_dashboard');
   }
 }
@@ -798,6 +989,9 @@ export async function toggleBookmark(
   chapterId: string,
   notes = ''
 ): Promise<boolean> {
+  if (isOfflineMode()) {
+    return offlineToggleBookmark(userId, questionId, subjectId, chapterId, notes);
+  }
   const bookmarkId = sanitizeId(`${userId}_${questionId}`, 'bm', 120);
   const ref = doc(db, 'bookmarks', bookmarkId);
   try {
@@ -817,6 +1011,10 @@ export async function toggleBookmark(
     });
     return true;
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineToggleBookmark(userId, questionId, subjectId, chapterId, notes);
+    }
     handleFirestoreError(err, OperationType.WRITE, `bookmarks/${bookmarkId}`);
   }
 }
@@ -830,6 +1028,10 @@ export async function updateMistakeEntry(
     nextRevisionDate?: string;
   }
 ): Promise<void> {
+  if (isOfflineMode()) {
+    offlineUpdateMistakeEntry(mistakeId, updates);
+    return;
+  }
   try {
     await updateDoc(
       doc(db, 'mistakeNotebook', mistakeId),
@@ -840,6 +1042,11 @@ export async function updateMistakeEntry(
       })
     );
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      offlineUpdateMistakeEntry(mistakeId, updates);
+      return;
+    }
     handleFirestoreError(err, OperationType.UPDATE, `mistakeNotebook/${mistakeId}`);
   }
 }
@@ -848,6 +1055,7 @@ export async function getFlashcardsAndProgress(
   userId: string,
   subjectId?: string
 ): Promise<{ flashcards: Flashcard[]; progress: Record<string, StudentFlashcardProgress> }> {
+  if (isOfflineMode()) return offlineGetFlashcardsAndProgress(subjectId);
   try {
     const constraints: QueryConstraint[] = [];
     if (subjectId) constraints.push(where('subjectId', '==', subjectId));
@@ -866,11 +1074,21 @@ export async function getFlashcardsAndProgress(
       progress[p.flashcardId] = p;
     }
 
+    const cloudCards = fcSnap.docs.map((d) => d.data() as Flashcard);
+    if (cloudCards.length === 0) {
+      const fallback = offlineGetFlashcardsAndProgress(subjectId);
+      return { flashcards: fallback.flashcards, progress };
+    }
+
     return {
-      flashcards: fcSnap.docs.map((d) => d.data() as Flashcard),
+      flashcards: cloudCards,
       progress,
     };
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineGetFlashcardsAndProgress(subjectId);
+    }
     handleFirestoreError(err, OperationType.LIST, 'flashcards');
   }
 }
@@ -881,6 +1099,7 @@ export async function saveAiFlashcards(
   chapterId: string,
   cards: { front: string; back: string; explanation?: string; difficulty?: Difficulty }[]
 ): Promise<Flashcard[]> {
+  if (isOfflineMode()) return [];
   try {
     const saved: Flashcard[] = [];
     for (const card of cards.slice(0, 10)) {
@@ -913,6 +1132,9 @@ export async function recordFlashcardReview(
   confidenceLevel: number,
   currentRepetitionCount: number
 ): Promise<StudentFlashcardProgress> {
+  if (isOfflineMode()) {
+    return offlineRecordFlashcardReview(userId, flashcardId, confidenceLevel, currentRepetitionCount);
+  }
   const progressId = sanitizeId(`${userId}_${flashcardId}`, 'fcp', 120);
   const clampedConfidence = Math.max(1, Math.min(5, Math.round(confidenceLevel)));
   const intervalDays =
@@ -932,6 +1154,10 @@ export async function recordFlashcardReview(
     const snap = await getDoc(doc(db, 'studentFlashcardProgress', progressId));
     return snap.data() as StudentFlashcardProgress;
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineRecordFlashcardReview(userId, flashcardId, confidenceLevel, currentRepetitionCount);
+    }
     handleFirestoreError(err, OperationType.WRITE, `studentFlashcardProgress/${progressId}`);
   }
 }
@@ -942,6 +1168,7 @@ export async function submitQuestionReport(
   issueType: QuestionReport['issueType'],
   description: string
 ): Promise<void> {
+  if (isOfflineMode()) return;
   const reportId = generateStableId('rep');
   try {
     await setDoc(doc(db, 'questionReports', reportId), {
@@ -955,6 +1182,10 @@ export async function submitQuestionReport(
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return;
+    }
     handleFirestoreError(err, OperationType.CREATE, `questionReports/${reportId}`);
   }
 }
@@ -965,6 +1196,7 @@ export async function getActiveStudyPlan(userId: string): Promise<{
   plan: StudyPlan | null;
   tasks: StudyTask[];
 }> {
+  if (isOfflineMode()) return offlineGetActiveStudyPlan();
   try {
     const [planSnap, taskSnap] = await Promise.all([
       getDocs(query(collection(db, 'studyPlans'), where('userId', '==', userId), limit(10))),
@@ -978,6 +1210,10 @@ export async function getActiveStudyPlan(userId: string): Promise<{
       .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
     return { plan: active, tasks };
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineGetActiveStudyPlan();
+    }
     handleFirestoreError(err, OperationType.LIST, 'studyPlans');
   }
 }
@@ -990,6 +1226,16 @@ export async function createStudyPlanWithTasks(
   selectedSubjects: string[],
   tasksInput: Omit<StudyTask, 'taskId' | 'userId' | 'planId'>[]
 ): Promise<{ plan: StudyPlan; tasks: StudyTask[] }> {
+  if (isOfflineMode()) {
+    return offlineCreateStudyPlanWithTasks(
+      userId,
+      academicSessionId,
+      examinationDate,
+      dailyStudyTarget,
+      selectedSubjects,
+      tasksInput
+    );
+  }
   const planId = generateStableId('plan');
   try {
     const batch = writeBatch(db);
@@ -1024,6 +1270,17 @@ export async function createStudyPlanWithTasks(
     const planSnap = await getDoc(doc(db, 'studyPlans', planId));
     return { plan: planSnap.data() as StudyPlan, tasks: createdTasks };
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      return offlineCreateStudyPlanWithTasks(
+        userId,
+        academicSessionId,
+        examinationDate,
+        dailyStudyTarget,
+        selectedSubjects,
+        tasksInput
+      );
+    }
     handleFirestoreError(err, OperationType.CREATE, `studyPlans/${planId}`);
   }
 }
@@ -1032,20 +1289,38 @@ export async function updateStudyTaskStatus(
   taskId: string,
   completionStatus: StudyTask['completionStatus']
 ): Promise<void> {
+  if (isOfflineMode() || taskId.startsWith('otask_')) {
+    offlineUpdateStudyTaskStatus(taskId, completionStatus);
+    return;
+  }
   try {
     await updateDoc(doc(db, 'studyTasks', taskId), {
       completionStatus,
       ...(completionStatus === 'completed' ? { completedAt: serverTimestamp() } : {}),
     });
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      offlineUpdateStudyTaskStatus(taskId, completionStatus);
+      return;
+    }
     handleFirestoreError(err, OperationType.UPDATE, `studyTasks/${taskId}`);
   }
 }
 
 export async function deleteStudyTask(taskId: string): Promise<void> {
+  if (isOfflineMode() || taskId.startsWith('otask_')) {
+    offlineDeleteStudyTask(taskId);
+    return;
+  }
   try {
     await deleteDoc(doc(db, 'studyTasks', taskId));
   } catch (err) {
+    if (isCloudUnavailableError(err)) {
+      enableOfflineMode('quota_or_network_fallback');
+      offlineDeleteStudyTask(taskId);
+      return;
+    }
     handleFirestoreError(err, OperationType.DELETE, `studyTasks/${taskId}`);
   }
 }

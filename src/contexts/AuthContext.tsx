@@ -16,6 +16,17 @@ import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firest
 import { auth, db, isPrimaryAdminEmail } from '../lib/firebase';
 import { getAppConfig, getQuestionBankStats, getSubjects } from '../lib/firestoreService';
 import {
+  disableOfflineMode,
+  enableOfflineMode,
+  getOfflineModeState,
+  isCloudUnavailableError,
+  isOfflineMode,
+  offlineGetDefaultStudentProfile,
+  offlineGetDefaultUserAccount,
+  subscribeOfflineMode,
+  type OfflineModeState,
+} from '../lib/offlineStore';
+import {
   DEFAULT_SESSION_ID,
   runSeedDatabase,
   SEED_BANK_VERSION,
@@ -41,6 +52,9 @@ interface AuthContextValue {
   seedingBaseline: boolean;
   seedingMessage: string;
   emailVerificationRequired: boolean;
+  offlineMode: OfflineModeState;
+  enterOfflineGuestMode: () => void;
+  toggleOfflineMode: () => void;
   signInWithGoogle: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (email: string, password: string, displayName: string) => Promise<void>;
@@ -64,126 +78,192 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [seedingMessage, setSeedingMessage] = useState(
     'Syncing 2026–27 CBSE Class XII curriculum and curated NCERT question bank...'
   );
+  const [offlineMode, setOfflineMode] = useState<OfflineModeState>(() => getOfflineModeState());
+
+  useEffect(() => {
+    return subscribeOfflineMode((next) => {
+      setOfflineMode(next);
+    });
+  }, []);
+
+  const hydrateOfflineProfileForUser = useCallback((user: User | null, adminFlag = false) => {
+    if (!user) {
+      setUserAccount(offlineGetDefaultUserAccount());
+      setStudentProfile(offlineGetDefaultStudentProfile());
+      setIsAdmin(false);
+      return;
+    }
+    const displayName = (
+      user.displayName ||
+      user.email?.split('@')[0] ||
+      'Class XII Student'
+    ).slice(0, 120);
+    const email = (user.email || '').toLowerCase();
+    const acct = offlineGetDefaultUserAccount(user.uid, displayName, email);
+    acct.role = adminFlag ? 'administrator' : 'student';
+    setUserAccount(acct);
+    setStudentProfile(offlineGetDefaultStudentProfile(user.uid));
+    setIsAdmin(adminFlag);
+  }, []);
 
   const hydrateUserProfile = useCallback(async (user: User) => {
     const primaryAdmin = isPrimaryAdminEmail(user.email) && user.emailVerified;
     let adminFlag = primaryAdmin;
 
-    if (!adminFlag) {
-      try {
-        const adminDoc = await getDoc(doc(db, 'admins', user.uid));
-        if (adminDoc.exists()) {
+    // If user explicitly enabled Offline Mode, bypass Firestore profile reads completely
+    if (isOfflineMode()) {
+      hydrateOfflineProfileForUser(user, adminFlag);
+      return;
+    }
+
+    try {
+      if (!adminFlag) {
+        try {
+          const adminDoc = await getDoc(doc(db, 'admins', user.uid));
+          if (adminDoc.exists()) {
+            adminFlag = true;
+          }
+        } catch (adminErr) {
+          // Only trigger offline fallback if this is a quota/network failure (not normal permission-denied on /admins)
+          const rawMsg = adminErr instanceof Error ? adminErr.message.toLowerCase() : '';
+          if (
+            rawMsg.includes('resource-exhausted') ||
+            rawMsg.includes('quota') ||
+            rawMsg.includes('exceeded') ||
+            rawMsg.includes('unavailable') ||
+            rawMsg.includes('client is offline')
+          ) {
+            throw adminErr;
+          }
+        }
+      }
+      setIsAdmin(adminFlag);
+
+      // Ensure /users/{uid} exists
+      const userRef = doc(db, 'users', user.uid);
+      const userSnap = await getDoc(userRef);
+      let accountData: UserAccount;
+
+      if (!userSnap.exists()) {
+        const initialAccount = {
+          userId: user.uid,
+          displayName: (user.displayName || user.email?.split('@')[0] || 'Class XII Student').slice(
+            0,
+            120
+          ),
+          email: (user.email || '').toLowerCase(),
+          role: adminFlag ? ('administrator' as const) : ('student' as const),
+          accountStatus: 'active' as const,
+          selectedAcademicSession: DEFAULT_SESSION_ID,
+          selectedSubjectIds: [] as string[],
+          examDate: '2027-02-15',
+          dailyStudyGoal: 120,
+          preferredStudyTime: 'evening' as const,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          lastLoginAt: serverTimestamp(),
+        };
+        await setDoc(userRef, initialAccount);
+        const freshSnap = await getDoc(userRef);
+        accountData = freshSnap.data() as UserAccount;
+      } else {
+        accountData = userSnap.data() as UserAccount;
+        if (accountData.role === 'administrator' && user.emailVerified) {
           adminFlag = true;
+          setIsAdmin(true);
         }
-      } catch {
-        // Non-admins may get permission-denied on /admins/{uid}; safely treat as false
       }
-    }
-    setIsAdmin(adminFlag);
+      setUserAccount(accountData);
 
-    // Ensure /users/{uid} exists
-    const userRef = doc(db, 'users', user.uid);
-    const userSnap = await getDoc(userRef);
-    let accountData: UserAccount;
-
-    if (!userSnap.exists()) {
-      const initialAccount = {
-        userId: user.uid,
-        displayName: (user.displayName || user.email?.split('@')[0] || 'Class XII Student').slice(
-          0,
-          120
-        ),
-        email: (user.email || '').toLowerCase(),
-        role: adminFlag ? ('administrator' as const) : ('student' as const),
-        accountStatus: 'active' as const,
-        selectedAcademicSession: DEFAULT_SESSION_ID,
-        selectedSubjectIds: [] as string[],
-        examDate: '2027-02-15',
-        dailyStudyGoal: 120,
-        preferredStudyTime: 'evening' as const,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-        lastLoginAt: serverTimestamp(),
-      };
-      await setDoc(userRef, initialAccount);
-      const freshSnap = await getDoc(userRef);
-      accountData = freshSnap.data() as UserAccount;
-    } else {
-      accountData = userSnap.data() as UserAccount;
-      if (accountData.role === 'administrator' && user.emailVerified) {
-        adminFlag = true;
-        setIsAdmin(true);
+      // Ensure /studentProfiles/{uid} exists
+      const profileRef = doc(db, 'studentProfiles', user.uid);
+      const profileSnap = await getDoc(profileRef);
+      if (!profileSnap.exists()) {
+        await setDoc(profileRef, {
+          userId: user.uid,
+          academicSessionId: DEFAULT_SESSION_ID,
+          subjectIds: accountData.selectedSubjectIds || [],
+          examinationGoals: {
+            targetPercentage: 90,
+            examDate: accountData.examDate || '2027-02-15',
+          },
+          studyPreferences: {
+            preferredStudyTime: accountData.preferredStudyTime || 'evening',
+            dailyStudyGoalMinutes: accountData.dailyStudyGoal || 120,
+          },
+          completedOnboarding: false,
+          streakDays: 1,
+          lastStudyDate: new Date().toISOString().slice(0, 10),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        const freshProfile = await getDoc(profileRef);
+        setStudentProfile(freshProfile.data() as StudentProfile);
+      } else {
+        setStudentProfile(profileSnap.data() as StudentProfile);
       }
-    }
-    setUserAccount(accountData);
 
-    // Ensure /studentProfiles/{uid} exists
-    const profileRef = doc(db, 'studentProfiles', user.uid);
-    const profileSnap = await getDoc(profileRef);
-    if (!profileSnap.exists()) {
-      await setDoc(profileRef, {
-        userId: user.uid,
-        academicSessionId: DEFAULT_SESSION_ID,
-        subjectIds: accountData.selectedSubjectIds || [],
-        examinationGoals: {
-          targetPercentage: 90,
-          examDate: accountData.examDate || '2027-02-15',
-        },
-        studyPreferences: {
-          preferredStudyTime: accountData.preferredStudyTime || 'evening',
-          dailyStudyGoalMinutes: accountData.dailyStudyGoal || 120,
-        },
-        completedOnboarding: false,
-        streakDays: 1,
-        lastStudyDate: new Date().toISOString().slice(0, 10),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      const freshProfile = await getDoc(profileRef);
-      setStudentProfile(freshProfile.data() as StudentProfile);
-    } else {
-      setStudentProfile(profileSnap.data() as StudentProfile);
-    }
+      // If admin signs in on an empty or outdated database, automatically sync the full 2026-27 bank
+      if (adminFlag && !isOfflineMode()) {
+        try {
+          const [existingSubjects, existingConfig, existingStats] = await Promise.all([
+            getSubjects(DEFAULT_SESSION_ID, true),
+            getAppConfig().catch(() => null),
+            getQuestionBankStats().catch(() => []),
+          ]);
 
-    // If admin signs in on an empty or outdated database, automatically sync the full 2026-27 bank
-    if (adminFlag) {
-      try {
-        const [existingSubjects, existingConfig, existingStats] = await Promise.all([
-          getSubjects(DEFAULT_SESSION_ID, true),
-          getAppConfig().catch(() => null),
-          getQuestionBankStats().catch(() => []),
-        ]);
+          if (isOfflineMode()) return;
 
-        const totalSyncedSubjectQuestions = existingStats
-          .filter((st) => st.scope === 'subject')
-          .reduce((sum, st) => sum + (st.totalQuestions || 0), 0);
+          const totalSyncedSubjectQuestions = existingStats
+            .filter((st) => st.scope === 'subject')
+            .reduce((sum, st) => sum + (st.totalQuestions || 0), 0);
 
-        const needsBankSync =
-          existingSubjects.length === 0 ||
-          existingConfig?.appVersion !== SEED_BANK_VERSION ||
-          totalSyncedSubjectQuestions < SEED_QUESTIONS.length;
+          const needsBankSync =
+            existingSubjects.length === 0 ||
+            existingConfig?.appVersion !== SEED_BANK_VERSION ||
+            totalSyncedSubjectQuestions < SEED_QUESTIONS.length;
 
-        if (needsBankSync) {
-          setSeedingBaseline(true);
-          setSeedingMessage(
-            `Incrementally syncing ${SEED_QUESTIONS.length.toLocaleString()} verified CBSE Class XII MCQs (equally distributed across all 55 chapters) into Cloud Firestore...`
-          );
-          await runSeedDatabase(user.uid, (_pct, message) => {
-            setSeedingMessage(message);
-          });
+          if (needsBankSync) {
+            setSeedingBaseline(true);
+            setSeedingMessage(
+              `Incrementally syncing ${SEED_QUESTIONS.length.toLocaleString()} verified CBSE Class XII MCQs (equally distributed across all 55 chapters) into Cloud Firestore...`
+            );
+            await runSeedDatabase(user.uid, (_pct, message) => {
+              setSeedingMessage(message);
+            });
+          }
+        } catch (err) {
+          console.warn('Auto-seed sync skipped:', err instanceof Error ? err.message : String(err));
+        } finally {
+          setSeedingBaseline(false);
         }
-      } catch (err) {
-        console.warn('Auto-seed sync skipped:', err instanceof Error ? err.message : String(err));
-      } finally {
-        setSeedingBaseline(false);
       }
+    } catch (err) {
+      if (isCloudUnavailableError(err)) {
+        enableOfflineMode('quota_or_network_fallback');
+        hydrateOfflineProfileForUser(user, adminFlag);
+        return;
+      }
+      throw err;
     }
-  }, []);
+  }, [hydrateOfflineProfileForUser]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (!user) {
+        if (!getOfflineModeState().guestMode) {
+          setUserAccount(null);
+          setStudentProfile(null);
+          setIsAdmin(false);
+        }
+        setLoading(false);
+        return;
+      }
+
+      const needsVerification =
+        !user.emailVerified && user.providerData.some((p) => p.providerId === 'password');
+      if (needsVerification) {
         setUserAccount(null);
         setStudentProfile(null);
         setIsAdmin(false);
@@ -195,13 +275,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await hydrateUserProfile(user);
       } catch (err) {
         console.error('Failed to hydrate user profile:', err);
+        enableOfflineMode('quota_or_network_fallback');
+        hydrateOfflineProfileForUser(user, isPrimaryAdminEmail(user.email) && user.emailVerified);
       } finally {
         setLoading(false);
       }
     });
 
     return () => unsub();
-  }, [hydrateUserProfile]);
+  }, [hydrateUserProfile, hydrateOfflineProfileForUser]);
+
+  const enterOfflineGuestMode = useCallback(() => {
+    enableOfflineMode('manual', true);
+    hydrateOfflineProfileForUser(auth.currentUser, false);
+    setLoading(false);
+  }, [hydrateOfflineProfileForUser]);
+
+  const toggleOfflineMode = useCallback(() => {
+    const current = getOfflineModeState();
+    if (current.active) {
+      disableOfflineMode();
+      if (auth.currentUser) {
+        void hydrateUserProfile(auth.currentUser).catch(() => {
+          enableOfflineMode('quota_or_network_fallback');
+          hydrateOfflineProfileForUser(
+            auth.currentUser,
+            isPrimaryAdminEmail(auth.currentUser?.email) && Boolean(auth.currentUser?.emailVerified)
+          );
+        });
+      } else {
+        setUserAccount(null);
+        setStudentProfile(null);
+        setIsAdmin(false);
+      }
+    } else {
+      enableOfflineMode('manual', !auth.currentUser);
+      hydrateOfflineProfileForUser(
+        auth.currentUser,
+        Boolean(auth.currentUser && isPrimaryAdminEmail(auth.currentUser.email) && auth.currentUser.emailVerified)
+      );
+    }
+  }, [hydrateUserProfile, hydrateOfflineProfileForUser]);
 
   const signInWithGoogle = async () => {
     const provider = new GoogleAuthProvider();
@@ -245,33 +359,70 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const completeOnboarding = async (data: OnboardingInput) => {
-    if (!auth.currentUser) return;
-    const uid = auth.currentUser.uid;
-
-    await updateDoc(doc(db, 'users', uid), {
-      selectedSubjectIds: data.selectedSubjectIds,
-      schoolName: data.schoolName.slice(0, 120),
-      examDate: data.examDate,
-      dailyStudyGoal: data.dailyStudyGoal,
-      preferredStudyTime: data.preferredStudyTime,
-      updatedAt: serverTimestamp(),
-    });
-
-    await updateDoc(doc(db, 'studentProfiles', uid), {
-      subjectIds: data.selectedSubjectIds,
-      examinationGoals: {
-        targetPercentage: data.targetPercentage,
+    const applyLocalOnboarding = () => {
+      const uid = auth.currentUser?.uid || 'offline_student';
+      setUserAccount((prev) => ({
+        ...(prev || offlineGetDefaultUserAccount(uid)),
+        selectedSubjectIds: data.selectedSubjectIds,
+        schoolName: data.schoolName.slice(0, 120),
         examDate: data.examDate,
-      },
-      studyPreferences: {
+        dailyStudyGoal: data.dailyStudyGoal,
         preferredStudyTime: data.preferredStudyTime,
-        dailyStudyGoalMinutes: data.dailyStudyGoal,
-      },
-      completedOnboarding: true,
-      updatedAt: serverTimestamp(),
-    });
+      }));
+      setStudentProfile((prev) => ({
+        ...(prev || offlineGetDefaultStudentProfile(uid)),
+        subjectIds: data.selectedSubjectIds,
+        examinationGoals: {
+          targetPercentage: data.targetPercentage,
+          examDate: data.examDate,
+        },
+        studyPreferences: {
+          preferredStudyTime: data.preferredStudyTime,
+          dailyStudyGoalMinutes: data.dailyStudyGoal,
+        },
+        completedOnboarding: true,
+      }));
+    };
 
-    await hydrateUserProfile(auth.currentUser);
+    if (!auth.currentUser || isOfflineMode()) {
+      applyLocalOnboarding();
+      return;
+    }
+
+    const uid = auth.currentUser.uid;
+    try {
+      await updateDoc(doc(db, 'users', uid), {
+        selectedSubjectIds: data.selectedSubjectIds,
+        schoolName: data.schoolName.slice(0, 120),
+        examDate: data.examDate,
+        dailyStudyGoal: data.dailyStudyGoal,
+        preferredStudyTime: data.preferredStudyTime,
+        updatedAt: serverTimestamp(),
+      });
+
+      await updateDoc(doc(db, 'studentProfiles', uid), {
+        subjectIds: data.selectedSubjectIds,
+        examinationGoals: {
+          targetPercentage: data.targetPercentage,
+          examDate: data.examDate,
+        },
+        studyPreferences: {
+          preferredStudyTime: data.preferredStudyTime,
+          dailyStudyGoalMinutes: data.dailyStudyGoal,
+        },
+        completedOnboarding: true,
+        updatedAt: serverTimestamp(),
+      });
+
+      await hydrateUserProfile(auth.currentUser);
+    } catch (err) {
+      if (isCloudUnavailableError(err)) {
+        enableOfflineMode('quota_or_network_fallback');
+        applyLocalOnboarding();
+        return;
+      }
+      throw err;
+    }
   };
 
   const refreshUserRecords = async () => {
@@ -281,7 +432,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = async () => {
-    await signOut(auth);
+    if (getOfflineModeState().guestMode) {
+      disableOfflineMode();
+      setUserAccount(null);
+      setStudentProfile(null);
+      setIsAdmin(false);
+    }
+    if (auth.currentUser) {
+      await signOut(auth);
+    }
   };
 
   const emailVerificationRequired = Boolean(
@@ -301,6 +460,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         seedingBaseline,
         seedingMessage,
         emailVerificationRequired,
+        offlineMode,
+        enterOfflineGuestMode,
+        toggleOfflineMode,
         signInWithGoogle,
         signInWithEmail,
         signUpWithEmail,

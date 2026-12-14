@@ -1,6 +1,13 @@
 import crypto from 'node:crypto';
 import {
+  getActiveAdminPasswordHash,
+  issueAdminSessionToken,
+  verifyAdminPassword,
+  verifyAdminSessionToken,
+} from './adminAuth.ts';
+import {
   checkRateLimit,
+  clearRateLimit,
   getFirebaseProjectInfo,
   hasAdminServiceAccount,
   isVerifiedAdmin,
@@ -60,9 +67,31 @@ function getBodyObject(req: ApiRequest): Record<string, unknown> {
 
 function applySecurityHeaders(res: ApiResponse) {
   if (typeof res.setHeader === 'function') {
-    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
   }
+}
+
+function getHeaderValue(
+  headers: Record<string, string | string[] | undefined>,
+  name: string
+): string | undefined {
+  const lower = name.toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === lower) {
+      return Array.isArray(v) ? v[0] : v;
+    }
+  }
+  return undefined;
+}
+
+function requireAdminSession(req: ApiRequest, uid: string): { valid: boolean; expiresAtMs?: number } {
+  const rawToken = getHeaderValue(req.headers, 'x-admin-session');
+  const { secret } = getExamSigningSecret();
+  return verifyAdminSessionToken(rawToken, uid, secret);
 }
 
 export async function handleHealth(req: ApiRequest, res: ApiResponse) {
@@ -81,6 +110,83 @@ export async function handleHealth(req: ApiRequest, res: ApiResponse) {
   });
 }
 
+export async function handleAdminUnlock(req: ApiRequest, res: ApiResponse) {
+  applySecurityHeaders(res);
+  if (req.method && req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const user = await verifyBearerToken(req.headers.authorization);
+  if (!user) {
+    return res.status(401).json({ error: 'Authentication required. Please sign in first.' });
+  }
+  if (!user.emailVerified) {
+    return res.status(403).json({ error: 'Please verify your email address before accessing Admin Console.' });
+  }
+
+  const adminOk = await isVerifiedAdmin(user);
+  if (!adminOk) {
+    return res.status(403).json({ error: 'Administrator privileges required.' });
+  }
+
+  const bucketKey = `admin_unlock_fail:${user.uid}`;
+  const body = getBodyObject(req);
+  const candidate = typeof body.password === 'string' ? body.password : '';
+
+  if (!candidate) {
+    return res.status(400).json({ error: 'Admin panel password is required.' });
+  }
+
+  // Verify against salted scrypt hash in constant time
+  const ok = verifyAdminPassword(candidate);
+  if (!ok) {
+    const failLimit = checkRateLimit(bucketKey, 5, 15 * 60 * 1000);
+    if (!failLimit.allowed) {
+      return res.status(429).json({
+        error: `Too many incorrect admin password attempts. Try again in ${failLimit.retryAfterSec} seconds.`,
+      });
+    }
+    return res.status(403).json({
+      error: `Incorrect admin password. ${failLimit.remaining} attempt(s) left before temporary lockout.`,
+    });
+  }
+
+  clearRateLimit(bucketKey);
+  const { secret } = getExamSigningSecret();
+  const session = issueAdminSessionToken(user.uid, secret);
+
+  return res.status(200).json({
+    unlocked: true,
+    adminSessionToken: session.token,
+    issuedAtMs: session.issuedAtMs,
+    expiresAtMs: session.expiresAtMs,
+  });
+}
+
+export async function handleAdminVerifySession(req: ApiRequest, res: ApiResponse) {
+  applySecurityHeaders(res);
+  if (req.method && req.method !== 'GET') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const user = await verifyBearerToken(req.headers.authorization);
+  if (!user || !user.emailVerified) {
+    return res.status(401).json({ unlocked: false, error: 'Verified sign-in required.' });
+  }
+
+  const adminOk = await isVerifiedAdmin(user);
+  if (!adminOk) {
+    return res.status(403).json({ unlocked: false, error: 'Admin privileges required.' });
+  }
+
+  const check = requireAdminSession(req, user.uid);
+  if (!check.valid) {
+    return res.status(403).json({ unlocked: false, code: 'ADMIN_LOCKED', error: 'Admin panel is locked.' });
+  }
+
+  return res.status(200).json({ unlocked: true, expiresAtMs: check.expiresAtMs });
+}
+
 export async function handleAdminSystemHealth(req: ApiRequest, res: ApiResponse) {
   applySecurityHeaders(res);
   if (req.method && req.method !== 'GET') {
@@ -91,10 +197,21 @@ export async function handleAdminSystemHealth(req: ApiRequest, res: ApiResponse)
   if (!user) {
     return res.status(401).json({ error: 'Authentication required. Please sign in.' });
   }
+  if (!user.emailVerified) {
+    return res.status(403).json({ error: 'Verified email required.' });
+  }
 
   const adminOk = await isVerifiedAdmin(user);
   if (!adminOk) {
     return res.status(403).json({ error: 'Admin privileges required for system diagnostics.' });
+  }
+
+  const vault = requireAdminSession(req, user.uid);
+  if (!vault.valid) {
+    return res.status(403).json({
+      code: 'ADMIN_LOCKED',
+      error: 'Admin panel is locked. Enter the admin password to unlock.',
+    });
   }
 
   const [geminiProbe, adminProbes] = await Promise.all([
@@ -137,6 +254,10 @@ export async function handleAdminSystemHealth(req: ApiRequest, res: ApiResponse)
             detail:
               'Using ephemeral process-local HMAC key. Configure EXAM_SESSION_SECRET in Vercel/server env for multi-instance persistence.',
           },
+      adminPasswordVault: {
+        status: 'healthy',
+        detail: `Salted scrypt password verification active (${getActiveAdminPasswordHash().source}) with 5-attempt lockout & 30-min signed vault sessions.`,
+      },
       appCheck: process.env.VITE_FIREBASE_APPCHECK_SITE_KEY
         ? {
             status: 'healthy',
@@ -150,6 +271,11 @@ export async function handleAdminSystemHealth(req: ApiRequest, res: ApiResponse)
     envChecklist: [
       { key: 'GEMINI_API_KEY', present: isGeminiConfigured(), required: true },
       { key: 'EXAM_SESSION_SECRET', present: signingInfo.configured, required: false },
+      {
+        key: 'ADMIN_PANEL_PASSWORD_HASH',
+        present: Boolean(process.env.ADMIN_PANEL_PASSWORD_HASH),
+        required: false,
+      },
       {
         key: 'FIREBASE_SERVICE_ACCOUNT_JSON / Admin Key',
         present: hasAdminServiceAccount(),
@@ -175,6 +301,16 @@ export async function handleSignExamSession(req: ApiRequest, res: ApiResponse) {
   const user = await verifyBearerToken(req.headers.authorization);
   if (!user) {
     return res.status(401).json({ error: 'Authentication required.' });
+  }
+  if (!user.emailVerified) {
+    return res.status(403).json({ error: 'Please verify your email address before starting timed exams.' });
+  }
+
+  const limit = checkRateLimit(`sign_exam:${user.uid}`, 40, 15 * 60 * 1000);
+  if (!limit.allowed) {
+    return res.status(429).json({
+      error: `Too many exam sessions created. Try again in ${limit.retryAfterSec} seconds.`,
+    });
   }
 
   const body = getBodyObject(req);
@@ -218,6 +354,9 @@ export async function handleGenerateQuestions(req: ApiRequest, res: ApiResponse)
   const user = await verifyBearerToken(req.headers.authorization);
   if (!user) {
     return res.status(401).json({ error: 'Authentication required.' });
+  }
+  if (!user.emailVerified) {
+    return res.status(403).json({ error: 'Please verify your email address first.' });
   }
 
   const limit = checkRateLimit(`gen_q:${user.uid}`, 15, 15 * 60 * 1000);
@@ -287,10 +426,21 @@ export async function handleBulkGenerateBatch(req: ApiRequest, res: ApiResponse)
   if (!user) {
     return res.status(401).json({ error: 'Authentication required.' });
   }
+  if (!user.emailVerified) {
+    return res.status(403).json({ error: 'Verified email required.' });
+  }
 
   const adminOk = await isVerifiedAdmin(user);
   if (!adminOk) {
     return res.status(403).json({ error: 'Admin privileges required for bulk question generation.' });
+  }
+
+  const vault = requireAdminSession(req, user.uid);
+  if (!vault.valid) {
+    return res.status(403).json({
+      code: 'ADMIN_LOCKED',
+      error: 'Admin panel is locked. Enter the admin password to unlock.',
+    });
   }
 
   const limit = checkRateLimit(`bulk_gen:${user.uid}`, 200, 15 * 60 * 1000);
@@ -364,6 +514,9 @@ export async function handleGenerateFlashcards(req: ApiRequest, res: ApiResponse
   if (!user) {
     return res.status(401).json({ error: 'Authentication required.' });
   }
+  if (!user.emailVerified) {
+    return res.status(403).json({ error: 'Please verify your email address first.' });
+  }
 
   const limit = checkRateLimit(`flashcards:${user.uid}`, 15, 15 * 60 * 1000);
   if (!limit.allowed) {
@@ -410,6 +563,9 @@ export async function handleEvaluateAnswer(req: ApiRequest, res: ApiResponse) {
   const user = await verifyBearerToken(req.headers.authorization);
   if (!user) {
     return res.status(401).json({ error: 'Authentication required.' });
+  }
+  if (!user.emailVerified) {
+    return res.status(403).json({ error: 'Please verify your email address first.' });
   }
 
   const limit = checkRateLimit(`eval:${user.uid}`, 30, 15 * 60 * 1000);
@@ -462,6 +618,9 @@ export async function handleWeaknessAnalysis(req: ApiRequest, res: ApiResponse) 
   const user = await verifyBearerToken(req.headers.authorization);
   if (!user) {
     return res.status(401).json({ error: 'Authentication required.' });
+  }
+  if (!user.emailVerified) {
+    return res.status(403).json({ error: 'Please verify your email address first.' });
   }
 
   const limit = checkRateLimit(`weakness:${user.uid}`, 10, 15 * 60 * 1000);
@@ -524,10 +683,21 @@ export async function handleParseDocument(req: ApiRequest, res: ApiResponse) {
   if (!user) {
     return res.status(401).json({ error: 'Authentication required.' });
   }
+  if (!user.emailVerified) {
+    return res.status(403).json({ error: 'Verified email required.' });
+  }
 
   const adminOk = await isVerifiedAdmin(user);
   if (!adminOk) {
     return res.status(403).json({ error: 'Admin privileges required for document import.' });
+  }
+
+  const vault = requireAdminSession(req, user.uid);
+  if (!vault.valid) {
+    return res.status(403).json({
+      code: 'ADMIN_LOCKED',
+      error: 'Admin panel is locked. Enter the admin password to unlock.',
+    });
   }
 
   const limit = checkRateLimit(`import_doc:${user.uid}`, 20, 15 * 60 * 1000);

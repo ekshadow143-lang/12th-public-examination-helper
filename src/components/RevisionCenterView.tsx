@@ -9,6 +9,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 import { apiRequest } from '../lib/apiClient';
 import {
   getFlashcardsAndProgress,
@@ -47,6 +48,8 @@ export const RevisionCenterView: React.FC<RevisionCenterViewProps> = ({
   bookmarks,
   onDataChanged,
 }) => {
+  const { offlineMode } = useAuth();
+  const isOffline = offlineMode.active;
   const [tab, setTab] = useState<'mistakes' | 'bookmarks' | 'flashcards'>('mistakes');
   const [questionMap, setQuestionMap] = useState<Record<string, Question>>({});
   const [mistakeFilter, setMistakeFilter] = useState<'all' | 'pending' | 'resolved'>('pending');
@@ -424,15 +427,15 @@ export const RevisionCenterView: React.FC<RevisionCenterViewProps> = ({
             <button
               type="button"
               onClick={() => void handleGenerateAiFlashcards()}
-              disabled={generatingFc}
-              className="btn-primary rounded-xl px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
+              disabled={generatingFc || isOffline}
+              className="btn-primary rounded-xl px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {generatingFc ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <Sparkles className="w-3.5 h-3.5" />
               )}
-              Generate AI Flashcards
+              {isOffline ? 'AI Flashcards Paused (Offline Mode)' : 'Generate AI Flashcards'}
             </button>
           </div>
 
